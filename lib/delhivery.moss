@@ -1,0 +1,129 @@
+module delhivery;
+import "./kit.moss" as kit;
+
+export fn title() {
+  return "Delhivery";
+}
+
+export fn page(number) {
+  return "https://www.delhivery.com/track/package/" + number;
+}
+
+export fn fits(number) {
+  let digits = kit.digits_only(number);
+  if (digits != number) {
+    return false;
+  }
+  return len(digits) >= 11 and len(digits) <= 14;
+}
+
+export fn status_words(token) {
+  let code = upper(str(token));
+  if (code == "DELIVERED") {
+    return "Delivered";
+  }
+  if (code == "DELIVERED_SELLER") {
+    return "Delivered back to the seller";
+  }
+  if (code == "RETURNED") {
+    return "Returned to the seller";
+  }
+  if (code == "REACHED_DEST_CITY") {
+    return "Reached the destination city";
+  }
+  if (code == "OUT_FOR_DELIVERY") {
+    return "Out for delivery";
+  }
+  if (code == "IN_TRANSIT" or code == "INTRANSIT") {
+    return "On the way";
+  }
+  if (code == "PICKED_UP" or code == "PICKUP") {
+    return "Picked up";
+  }
+  if (code == "WAITING_PICKUP" or code == "PENDING") {
+    return "Waiting for pickup";
+  }
+  if (code == "CANCELED" or code == "CANCELLED") {
+    return "Cancelled";
+  }
+  return kit.words_from_token(code);
+}
+
+export fn finished(token) {
+  let code = upper(str(token));
+  return code == "DELIVERED" or code == "DELIVERED_SELLER" or code == "RETURNED" or code == "CANCELED" or code == "CANCELLED";
+}
+
+export fn track(number) -> result<any> {
+  let url = "https://dlv-api.delhivery.com/v3/unified-tracking-new?wbn=" + number;
+  let headers = { accept: "application/json", origin: "https://www.delhivery.com", referer: "https://www.delhivery.com/" };
+  let answer = http_get(url, headers);
+  if (is_err(answer)) {
+    return err("failed: Delhivery did not answer (" + error_of(answer) + ")");
+  }
+  let reply = unwrap(answer);
+  if (reply.status != 200) {
+    return err("failed: Delhivery answered with status " + str(reply.status));
+  }
+  return parse(reply.body, number);
+}
+
+export fn parse(text, number) -> result<any> {
+  let parsed = parse_json(text);
+  if (is_err(parsed)) {
+    return err("failed: Delhivery sent something that is not json");
+  }
+  let body = unwrap(parsed);
+  let rows = body.data;
+  if (type(rows) != "list") {
+    return err("not_found");
+  }
+  if (len(rows) == 0) {
+    return err("not_found");
+  }
+  let row = rows[0];
+  if (str(row.awb) != number) {
+    return err("not_found");
+  }
+  let status = row.status;
+  let code = "";
+  let detail = "";
+  let updated: any = nil;
+  if (type(status) == "map") {
+    code = str(status.status);
+    detail = kit.tidy(status.instructions);
+    updated = kit.from_iso(status.statusDateTime);
+  }
+  let scans = [];
+  let states = row.trackingStates;
+  if (type(states) == "list") {
+    for (state in states) {
+      let label = kit.tidy(state.label);
+      let rows_in_state = state.scans;
+      if (type(rows_in_state) == "list") {
+        for (scan in rows_in_state) {
+          let where = kit.tidy(scan.cityLocation);
+          if (len(where) == 0) {
+            where = kit.tidy(scan.scannedLocation);
+          }
+          let what = kit.tidy(scan.scan);
+          if (len(what) == 0) {
+            what = label;
+          }
+          let remark = kit.tidy(scan.scanNslRemark);
+          if (len(remark) > 0 and lower(remark) != lower(what)) {
+            what = what + " (" + remark + ")";
+          }
+          let when: any = nil;
+          let stamp_text = str(scan.scanDateTime);
+          if (len(stamp_text) > 0) {
+            when = kit.from_iso(stamp_text);
+          }
+          push(scans, { when: when, where: where, what: what });
+        }
+      }
+    }
+  }
+  let parcel = { courier: "delhivery", courier_name: title(), number: number, status: status_words(code), detail: detail, updated: updated, expected: kit.tidy(row.deliveryDate), origin: "", destination: "", finished: finished(code), page: page(number), scans: scans };
+  return ok(parcel);
+}

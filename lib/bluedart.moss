@@ -1,0 +1,145 @@
+module bluedart;
+import "./kit.moss" as kit;
+
+export fn title() {
+  return "Blue Dart";
+}
+
+export fn page(number) {
+  return "https://www.bluedart.com/trackdartresultthirdparty?trackFor=0&trackNo=" + number;
+}
+
+export fn fits(number) {
+  let digits = kit.digits_only(number);
+  if (digits != number) {
+    return false;
+  }
+  if (len(digits) != 11) {
+    return false;
+  }
+  let head = num(slice(digits, 0, 10));
+  let tail = num(slice(digits, 10, 11));
+  return head - floor(head / 7) * 7 == tail;
+}
+
+export fn index_of(tokens, wanted) {
+  let index = 0;
+  while (index < len(tokens)) {
+    if (tokens[index] == wanted) {
+      return index;
+    }
+    index = index + 1;
+  }
+  return -1;
+}
+
+export fn label_value(tokens, label, from, until) {
+  let index = from;
+  while (index < until) {
+    if (tokens[index] == label) {
+      if (index + 1 < until) {
+        return tokens[index + 1];
+      }
+      return "";
+    }
+    index = index + 1;
+  }
+  return "";
+}
+
+export fn finished(status) {
+  let words = lower(str(status));
+  if (contains(words, "not delivered") or contains(words, "undelivered")) {
+    return false;
+  }
+  if (contains(words, "rto") or contains(words, "return")) {
+    return true;
+  }
+  return contains(words, "delivered");
+}
+
+export fn track(number) -> result<any> {
+  let url = "https://www.bluedart.com/trackdartresultthirdparty?trackFor=0&trackNo=" + number;
+  let answer = http_get(url, { accept: "text/html" });
+  if (is_err(answer)) {
+    return err("failed: Blue Dart did not answer (" + error_of(answer) + ")");
+  }
+  let reply = unwrap(answer);
+  if (reply.status != 200) {
+    return err("failed: Blue Dart answered with status " + str(reply.status));
+  }
+  return parse(reply.body, number);
+}
+
+export fn parse(body, number) -> result<any> {
+  if (len(trim(body)) == 0) {
+    return err("failed: Blue Dart sent an empty page");
+  }
+  if (kit.find(body, "Records Not Found") >= 0) {
+    return err("not_found");
+  }
+  let tokens = kit.tokens(body);
+  let scan_head = index_of(tokens, "Status and Scans");
+  if (scan_head < 0) {
+    if (kit.find(body, "No Information") >= 0) {
+      return err("not_found");
+    }
+    return err("failed: Blue Dart sent a page we could not read");
+  }
+  let head = index_of(tokens, "Shipment Details");
+  if (head < 0) {
+    head = 0;
+  }
+  let waybill = "";
+  let waybill_spot = index_of(tokens, "Waybill No");
+  if (waybill_spot >= 0 and waybill_spot + 1 < len(tokens)) {
+    waybill = tokens[waybill_spot + 1];
+  }
+  if (waybill == "") {
+    let short_spot = index_of(tokens, "Waybill");
+    if (short_spot >= 0 and short_spot + 1 < len(tokens)) {
+      waybill = tokens[short_spot + 1];
+      if (waybill == "No" and short_spot + 2 < len(tokens)) {
+        waybill = tokens[short_spot + 2];
+      }
+    }
+  }
+  if (waybill != number) {
+    return err("not_found");
+  }
+  let origin = label_value(tokens, "From", head, scan_head);
+  let destination = label_value(tokens, "To", head, scan_head);
+  let status = label_value(tokens, "Status", head, scan_head);
+  let recipient = label_value(tokens, "Recipient", head, scan_head);
+  let scans = [];
+  let spot = scan_head;
+  while (spot < len(tokens) and tokens[spot] != "Time") {
+    spot = spot + 1;
+  }
+  spot = spot + 1;
+  while (spot + 3 < len(tokens)) {
+    if (tokens[spot] == "*") {
+      spot = spot + 1;
+      continue;
+    }
+    let where = tokens[spot];
+    let what = tokens[spot + 1];
+    let day = tokens[spot + 2];
+    let clock = tokens[spot + 3];
+    if (!kit.looks_like_date(day) or !kit.looks_like_clock(clock)) {
+      break;
+    }
+    push(scans, { when: kit.parse_clock_date(day, clock), where: where, what: what });
+    spot = spot + 4;
+  }
+  let updated: any = nil;
+  if (len(scans) > 0) {
+    updated = scans[0].when;
+  }
+  let detail = "";
+  if (len(recipient) > 0 and finished(status)) {
+    detail = "Received by " + recipient;
+  }
+  let parcel = { courier: "bluedart", courier_name: title(), number: number, status: kit.tidy(status), detail: detail, updated: updated, expected: "", origin: kit.tidy(origin), destination: kit.tidy(destination), finished: finished(status), page: page(number), scans: scans };
+  return ok(parcel);
+}

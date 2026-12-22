@@ -1,0 +1,170 @@
+module ekart;
+import "./kit.moss" as kit;
+
+export fn title() {
+  return "Ekart";
+}
+
+export fn page(number) {
+  return "https://ekartlogistics.com/ekartlogistics-web/shipmenttrack/" + number;
+}
+
+export fn fits(number) {
+  let text = upper(trim(number));
+  if (len(text) != 14) {
+    return false;
+  }
+  let head = slice(text, 0, 3);
+  if (kit.has_letter(head) == false) {
+    return false;
+  }
+  if (kit.digits_only(head) != "") {
+    return false;
+  }
+  let marker = slice(text, 3, 4);
+  if (marker != "C" and marker != "P" and marker != "R") {
+    return false;
+  }
+  return kit.digits_only(slice(text, 4, 14)) == slice(text, 4, 14);
+}
+
+export fn status_words(text) {
+  let value = kit.tidy(text);
+  let code = value;
+  let dash = kit.find(value, " - ");
+  if (dash > 0) {
+    code = slice(value, 0, dash);
+  }
+  let low = lower(code);
+  if (low == "out for delivery") {
+    return "Out for delivery";
+  }
+  if (low == "delivered") {
+    return "Delivered";
+  }
+  if (low == "shipment created") {
+    return "Shipment created";
+  }
+  if (low == "pickup from seller") {
+    return "Picked up from the seller";
+  }
+  if (contains(low, "marked rto") or contains(low, "rtoexpected")) {
+    return "Returning to the seller";
+  }
+  if (contains(low, "rtoreceived")) {
+    return "Return received at the hub";
+  }
+  if (contains(low, "inscanned")) {
+    return "Reached the hub";
+  }
+  if (contains(low, "dispatched")) {
+    return "Sent on to the next hub";
+  }
+  return value;
+}
+
+export fn finished(text) {
+  let value = lower(kit.tidy(text));
+  if (contains(value, "unsuccessful") or contains(value, "undelivered") or contains(value, "no response")) {
+    return false;
+  }
+  if (contains(value, "marked rto") or contains(value, "rto")) {
+    return true;
+  }
+  return value == "delivered" or contains(value, "delivered to consignee");
+}
+
+export fn csrf_from(body) {
+  let spot = kit.find(body, "csrf-token");
+  if (spot < 0) {
+    return "";
+  }
+  let after = kit.find_after(body, "content=\"", spot);
+  if (after < 0) {
+    return "";
+  }
+  let start = after + 9;
+  let end = kit.find_after(body, "\"", start);
+  if (end < 0) {
+    return "";
+  }
+  return slice(body, start, end);
+}
+
+export fn track(number) -> result<any> {
+  let id = upper(trim(number));
+  let opener = http_get(page(id), { accept: "text/html" });
+  if (is_err(opener)) {
+    return err("failed: Ekart did not answer (" + error_of(opener) + ")");
+  }
+  let front = unwrap(opener);
+  if (front.status != 200) {
+    return err("failed: Ekart answered with status " + str(front.status));
+  }
+  let token = csrf_from(front.body);
+  if (len(token) == 0) {
+    return err("failed: Ekart did not hand out a session token");
+  }
+  let cookie = kit.cookie_header(front.headers);
+  let headers = { accept: "application/json", "content-type": "application/json", "x-user-agent": "Mozilla/5.0 EKCL/website/1", "csrf-token": token, origin: "https://ekartlogistics.com", referer: page(id) };
+  if (len(cookie) > 0) {
+    headers["cookie"] = cookie;
+  }
+  let answer = http_post("https://ekartlogistics.com/ekartlogistics-web-routes-api/ekartlogistics-web-proxy/trackings/v2", json_stringify({ tracking_ids: id }), headers);
+  if (is_err(answer)) {
+    return err("failed: Ekart did not answer the lookup (" + error_of(answer) + ")");
+  }
+  let reply = unwrap(answer);
+  if (reply.status != 200) {
+    return err("failed: Ekart answered the lookup with status " + str(reply.status));
+  }
+  return parse(reply.body, id);
+}
+
+export fn parse(text, id) -> result<any> {
+  let parsed = parse_json(text);
+  if (is_err(parsed)) {
+    return err("failed: Ekart sent something that is not json");
+  }
+  let body = unwrap(parsed);
+  if (type(body) != "map") {
+    return err("failed: Ekart sent an unexpected reply");
+  }
+  let parcel_rows = body[id];
+  if (parcel_rows == nil) {
+    return err("not_found");
+  }
+  if (type(parcel_rows) != "map") {
+    return err("not_found");
+  }
+  let rows = parcel_rows.shipmentTrackingDetails;
+  let scans = [];
+  let newest = "";
+  if (type(rows) == "list") {
+    for (row in rows) {
+      let when: any = nil;
+      if (type(row.date) == "number") {
+        when = floor(row.date / 1000);
+      }
+      let raw = kit.tidy(row.statusDetails);
+      push(scans, { when: when, where: kit.tidy(row.city), what: status_words(raw) });
+      newest = raw;
+    }
+  }
+  let updated: any = nil;
+  if (len(scans) > 0) {
+    updated = scans[len(scans) - 1].when;
+  }
+  let expected: any = nil;
+  if (type(parcel_rows.expectedDeliveryDate) == "number") {
+    expected = floor(parcel_rows.expectedDeliveryDate / 1000);
+  }
+  let ordered = [];
+  let index = len(scans) - 1;
+  while (index >= 0) {
+    push(ordered, scans[index]);
+    index = index - 1;
+  }
+  let parcel = { courier: "ekart", courier_name: title(), number: id, status: status_words(newest), detail: "", updated: updated, expected: kit.day_stamp(expected), origin: kit.tidy(parcel_rows.sourceCity), destination: kit.tidy(parcel_rows.destinationCity), finished: finished(newest), page: page(id), scans: ordered };
+  return ok(parcel);
+}
