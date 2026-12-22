@@ -1,0 +1,223 @@
+module parcels;
+import "./kit.moss" as kit;
+import "./couriers.moss" as couriers;
+
+let scan_limit = 8;
+
+export fn headline(parcel) {
+  return "<b>" + kit.escape_html(parcel.courier_name) + "</b> · <code>" + kit.escape_html(parcel.number) + "</code>";
+}
+
+export fn route_line(parcel) {
+  let from = kit.tidy(parcel.origin);
+  let to = kit.tidy(parcel.destination);
+  if (len(from) > 0 and len(to) > 0) {
+    return "From " + kit.escape_html(from) + " to " + kit.escape_html(to);
+  }
+  return "";
+}
+
+export fn status_block(parcel) {
+  let lines = [];
+  push(lines, "<b>" + kit.escape_html(parcel.status) + "</b>");
+  let detail = kit.tidy(parcel.detail);
+  if (len(detail) > 0 and lower(detail) != lower(parcel.status)) {
+    push(lines, kit.escape_html(detail));
+  }
+  let route = route_line(parcel);
+  if (len(route) > 0) {
+    push(lines, route);
+  }
+  if (parcel.updated != nil) {
+    push(lines, "Last update " + kit.short_stamp(parcel.updated));
+  }
+  let expected = kit.tidy(parcel.expected);
+  if (len(expected) > 0) {
+    push(lines, "Expected " + kit.escape_html(expected));
+  }
+  return join(lines, "\n");
+}
+
+export fn scan_line(scan) {
+  let parts = [];
+  if (scan.when != nil) {
+    push(parts, kit.short_stamp(scan.when));
+  }
+  let where = kit.tidy(scan.where);
+  let what = kit.tidy(scan.what);
+  let head = "";
+  if (len(where) > 0) {
+    head = kit.escape_html(where);
+  }
+  if (len(what) > 0) {
+    if (len(head) > 0) {
+      head = head + " · " + kit.escape_html(what);
+    } else {
+      head = kit.escape_html(what);
+    }
+  }
+  if (len(head) == 0) {
+    return "";
+  }
+  if (len(parts) > 0) {
+    return parts[0] + " · " + head;
+  }
+  return head;
+}
+
+export fn scan_block(parcel) {
+  let scans = parcel.scans;
+  if (type(scans) != "list") {
+    return "";
+  }
+  if (len(scans) == 0) {
+    return "";
+  }
+  let lines = [];
+  let index = 0;
+  while (index < len(scans) and index < scan_limit) {
+    let line = scan_line(scans[index]);
+    if (len(line) > 0) {
+      push(lines, "· " + line);
+    }
+    index = index + 1;
+  }
+  if (len(scans) > scan_limit) {
+    push(lines, "· and " + str(len(scans) - scan_limit) + " older scans");
+  }
+  return "<b>Scan history</b>\n" + join(lines, "\n");
+}
+
+export fn track_reply(parcel) {
+  let blocks = [headline(parcel), status_block(parcel)];
+  let scans = scan_block(parcel);
+  if (len(scans) > 0) {
+    push(blocks, scans);
+  }
+  if (parcel.finished) {
+    push(blocks, "This parcel is finished, so there is nothing left to watch.");
+  }
+  return join(blocks, "\n\n");
+}
+
+export fn track_buttons(parcel) {
+  let data = "w:" + parcel.courier + ":" + parcel.number;
+  let buttons = [[{ text: "Tell me when it moves", callback_data: data }], [{ text: "Open on " + parcel.courier_name, url: parcel.page }]];
+  return { inline_keyboard: buttons };
+}
+
+export fn not_found_reply(number, courier) {
+  let name = couriers.title_of(courier);
+  return "Nothing on <b>" + kit.escape_html(name) + "</b> for <code>" + kit.escape_html(number) + "</code>.\n\nCheck the number once more, or pick the courier yourself.";
+}
+
+export fn not_found_buttons(number) {
+  let rows = [];
+  push(rows, [{ text: "Delhivery", callback_data: "c:delhivery:" + number }, { text: "Blue Dart", callback_data: "c:bluedart:" + number }, { text: "Ekart", callback_data: "c:ekart:" + number }]);
+  return { inline_keyboard: rows };
+}
+
+export fn ask_reply(number) {
+  let lines = [];
+  push(lines, "I cannot tell the courier from <code>" + kit.escape_html(number) + "</code>. Which one is it?");
+  push(lines, "I can read Delhivery, Blue Dart and Ekart myself.");
+  push(lines, "DTDC, India Post, Speed Post, XpressBees, Amazon, Shadowfax and Ecom Express all put a captcha or a login in front of tracking, so I can only point you at their page.");
+  return join(lines, "\n\n");
+}
+
+export fn ask_buttons(number) {
+  let rows = [];
+  push(rows, [{ text: "Delhivery", callback_data: "c:delhivery:" + number }, { text: "Blue Dart", callback_data: "c:bluedart:" + number }, { text: "Ekart", callback_data: "c:ekart:" + number }]);
+  return { inline_keyboard: rows };
+}
+
+export fn blocked_reply(number, courier) {
+  let name = couriers.title_of(courier);
+  let lines = [];
+  push(lines, "<b>" + kit.escape_html(name) + "</b> · <code>" + kit.escape_html(number) + "</code>");
+  push(lines, kit.escape_html(couriers.blocked_reason(courier)));
+  let link = couriers.blocked_link(courier);
+  if (len(link) > 0) {
+    push(lines, "Their own page: " + link);
+  }
+  return join(lines, "\n\n");
+}
+
+export fn blocked_buttons(courier) {
+  let link = couriers.blocked_link(courier);
+  if (len(link) == 0) {
+    return nil;
+  }
+  return { inline_keyboard: [[{ text: "Open " + couriers.title_of(courier), url: link }]] };
+}
+
+export fn failure_reply(courier) {
+  let name = couriers.title_of(courier);
+  return "<b>" + kit.escape_html(name) + "</b> did not answer properly just now. Try again in a minute.";
+}
+
+export fn watch_added_reply(watch, parcel) {
+  let lines = [];
+  push(lines, "Watching <code>" + kit.escape_html(watch.number) + "</code> on <b>" + kit.escape_html(couriers.title_of(watch.courier)) + "</b>.");
+  push(lines, "I check every " + str(watch.minutes) + " minutes, message you when something new appears, and stop once it is delivered.");
+  push(lines, "Send /stop " + watch.number + " to stop earlier.");
+  if (parcel != nil) {
+    push(lines, "Right now: " + kit.escape_html(parcel.status));
+  }
+  return join(lines, "\n\n");
+}
+
+export fn watch_limit_reply(limit) {
+  return "You already have " + str(limit) + " parcels on watch. Send /watching to see them, or /stop <number> to free one.";
+}
+
+export fn moved_reply(watch, parcel) {
+  let lines = [];
+  push(lines, "<b>It moved</b> · " + kit.escape_html(parcel.courier_name) + " · <code>" + kit.escape_html(parcel.number) + "</code>");
+  let scans = parcel.scans;
+  if (type(scans) == "list" and len(scans) > 0) {
+    push(lines, scan_line(scans[0]));
+  }
+  push(lines, "<b>" + kit.escape_html(parcel.status) + "</b>");
+  if (parcel.updated != nil) {
+    push(lines, "Last update " + kit.short_stamp(parcel.updated));
+  }
+  if (parcel.finished) {
+    push(lines, "That is the end of this one, so I stopped watching it.");
+  }
+  return join(lines, "\n");
+}
+
+export fn watching_list(rows) {
+  if (len(rows) == 0) {
+    return "Nothing on watch. Send a tracking number and tap \"Tell me when it moves\".";
+  }
+  let lines = ["<b>On watch</b>"];
+  for (row in rows) {
+    push(lines, "· " + kit.escape_html(couriers.title_of(row.courier)) + " <code>" + kit.escape_html(row.number) + "</code> · " + kit.escape_html(row.last_status));
+  }
+  return join(lines, "\n");
+}
+
+export fn help_text() {
+  let lines = [];
+  push(lines, "<b>Parcel tracking</b>");
+  push(lines, "Send me a tracking number and I will work out the courier, then show the status and the scans in plain words.");
+  push(lines, "I read Delhivery, Blue Dart and Ekart. For DTDC, India Post, Speed Post, XpressBees, Amazon, Shadowfax and Ecom Express I explain what is in the way and link their page.");
+  push(lines, "<b>Commands</b>\n/watch &lt;number&gt;: message me when it moves\n/watching: what is on watch\n/stop &lt;number&gt;: stop watching\n/couriers: what works and what does not");
+  return join(lines, "\n\n");
+}
+
+export fn couriers_text() {
+  let lines = [];
+  push(lines, "<b>What I can read</b>");
+  push(lines, "Delhivery: works\nBlue Dart: works\nEkart: works");
+  push(lines, "<b>What I cannot</b>");
+  push(lines, "DTDC: picture code on their site");
+  push(lines, "India Post, Speed Post: captcha");
+  push(lines, "XpressBees: captcha and phone OTP");
+  push(lines, "Amazon: login, only inside your orders page");
+  push(lines, "Shadowfax: account token");
+  push(lines, "Ecom Express: merchant login");
+  return join(lines, "\n");
+}

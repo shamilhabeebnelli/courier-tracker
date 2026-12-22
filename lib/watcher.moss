@@ -1,0 +1,39 @@
+module watcher;
+import "./couriers.moss" as couriers;
+import "./parcels.moss" as parcels;
+import "./watches.moss" as watches;
+import "./kit.moss" as kit;
+
+export fn signature_of(parcel) {
+  let scans = parcel.scans;
+  if (type(scans) == "list" and len(scans) > 0) {
+    let first = scans[0];
+    return str(first.when) + "|" + kit.tidy(first.where) + "|" + kit.tidy(first.what);
+  }
+  return str(parcel.status) + "|" + str(parcel.updated);
+}
+
+export fn sweep(send) {
+  let now = floor(clock());
+  for (row in watches.due(now)) {
+    let outcome = couriers.lookup_with(row.courier, row.number);
+    if (outcome.kind == "ok") {
+      let parcel = outcome.parcel;
+      let signature = signature_of(parcel);
+      if (signature != row.signature) {
+        send(row.chat_id, parcels.moved_reply(row, parcel), nil);
+      }
+      watches.touch(row.id, parcel.status, signature, row.minutes);
+      if (parcel.finished) {
+        watches.remove(row.id);
+      }
+    } else {
+      let failures = watches.failed(row.id, row.minutes);
+      if (failures >= 5) {
+        send(row.chat_id, "I could not read <code>" + kit.escape_html(row.number) + "</code> five times in a row, so I stopped watching it.", nil);
+        watches.remove(row.id);
+      }
+    }
+  }
+  return nil;
+}

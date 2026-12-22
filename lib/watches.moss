@@ -1,0 +1,107 @@
+module watches;
+
+let items = {};
+
+export fn key(chat_id, courier, number) {
+  return str(chat_id) + "|" + courier + "|" + number;
+}
+
+export fn add(chat_id, courier, number, status, signature, minutes) {
+  let id = key(chat_id, courier, number);
+  let now = floor(clock());
+  items[id] = { id: id, chat_id: chat_id, courier: courier, number: number, last_status: status, signature: signature, minutes: minutes, due: now + minutes * 60, failures: 0, started: now, removed: false };
+  return items[id];
+}
+
+export fn find(chat_id, courier, number) {
+  return items[key(chat_id, courier, number)];
+}
+
+export fn by_id(id) {
+  return items[id];
+}
+
+export fn all() {
+  let rows = [];
+  for (id in keys(items)) {
+    let row = items[id];
+    if (row != nil and row.removed != true) {
+      push(rows, row);
+    }
+  }
+  return rows;
+}
+
+export fn of_chat(chat_id) {
+  let rows = [];
+  for (row in all()) {
+    if (row.chat_id == chat_id) {
+      push(rows, row);
+    }
+  }
+  return rows;
+}
+
+export fn count() {
+  return len(all());
+}
+
+export fn count_of_chat(chat_id) {
+  return len(of_chat(chat_id));
+}
+
+export fn due(now) {
+  let rows = [];
+  for (row in all()) {
+    if (row.due <= now) {
+      push(rows, row);
+    }
+  }
+  return rows;
+}
+
+export fn touch(id, status, signature, minutes) {
+  let row = items[id];
+  if (row == nil) {
+    return nil;
+  }
+  row.last_status = status;
+  row.signature = signature;
+  row.failures = 0;
+  row.due = floor(clock()) + minutes * 60;
+  return row;
+}
+
+export fn failed(id, minutes) {
+  let row = items[id];
+  if (row == nil) {
+    return 0;
+  }
+  row.failures = row.failures + 1;
+  let wait = minutes;
+  if (row.failures >= 3) {
+    wait = 60;
+  }
+  row.due = floor(clock()) + wait * 60;
+  return row.failures;
+}
+
+export fn remove(id) {
+  let row = items[id];
+  if (row == nil) {
+    return false;
+  }
+  row.removed = true;
+  return true;
+}
+
+export fn remove_number(chat_id, number) {
+  let removed = 0;
+  for (row in of_chat(chat_id)) {
+    if (row.number == number) {
+      row.removed = true;
+      removed = removed + 1;
+    }
+  }
+  return removed;
+}

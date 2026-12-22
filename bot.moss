@@ -1,0 +1,263 @@
+import "../lib/telegram.moss" as telegram;
+import "./lib/couriers.moss" as couriers;
+import "./lib/parcels.moss" as parcels;
+import "./lib/watches.moss" as watches;
+import "./lib/kit.moss" as kit;
+import "./lib/watcher.moss" as watcher;
+
+let token = env("BOT_TOKEN");
+
+if (token == nil) {
+  token = env("TELEGRAM_BOT_TOKEN");
+}
+
+let watch_minutes = 15;
+
+let configured_minutes = env("WATCH_MINUTES");
+
+if (configured_minutes != nil) {
+  watch_minutes = num(configured_minutes);
+}
+
+if (watch_minutes < 5) {
+  watch_minutes = 5;
+}
+
+let per_chat_limit = 5;
+
+let total_limit = 60;
+
+let poll_hold = 20;
+
+let recent = {};
+
+fn send(chat_id, text, buttons) {
+  let payload = { chat_id: chat_id, text: text, parse_mode: "HTML", disable_web_page_preview: true };
+  if (buttons != nil) {
+    payload.reply_markup = buttons;
+  }
+  let answer = telegram.call(token, "sendMessage", payload);
+  if (is_err(answer)) {
+    print "send failed: " + error_of(answer);
+  }
+  return answer;
+}
+
+fn number_from(text) {
+  let best = "";
+  for (word in split(trim(text), " ")) {
+    let candidate = couriers.clean(word);
+    if (len(candidate) >= 6 and len(best) == 0) {
+      if (couriers.shape(candidate).kind != "unknown") {
+        best = candidate;
+      }
+    }
+  }
+  if (len(best) > 0) {
+    return best;
+  }
+  return couriers.clean(text);
+}
+
+fn too_soon(chat_id) {
+  let now = floor(clock());
+  let last = recent[chat_id];
+  recent[chat_id] = now;
+  if (last == nil) {
+    return false;
+  }
+  return now - last < 2;
+}
+
+fn show_outcome(chat_id, number, outcome) {
+  if (outcome.kind == "ok") {
+    let parcel = outcome.parcel;
+    send(chat_id, parcels.track_reply(parcel), parcels.track_buttons(parcel));
+    return nil;
+  }
+  if (outcome.kind == "unsupported") {
+    send(chat_id, parcels.blocked_reply(number, outcome.courier), parcels.blocked_buttons(outcome.courier));
+    return nil;
+  }
+  if (outcome.kind == "not_found") {
+    send(chat_id, parcels.not_found_reply(number, outcome.courier), parcels.not_found_buttons(number));
+    return nil;
+  }
+  if (outcome.kind == "error") {
+    send(chat_id, parcels.failure_reply(outcome.courier), nil);
+    return nil;
+  }
+  send(chat_id, parcels.ask_reply(number), parcels.ask_buttons(number));
+  return nil;
+}
+
+fn start_watch(chat_id, courier, number) {
+  let outcome = couriers.lookup_with(courier, number);
+  if (outcome.kind != "ok") {
+    show_outcome(chat_id, number, outcome);
+    return nil;
+  }
+  let parcel = outcome.parcel;
+  if (parcel.finished) {
+    send(chat_id, parcels.track_reply(parcel), nil);
+    return nil;
+  }
+  if (watches.find(chat_id, courier, number) != nil) {
+    send(chat_id, "Already watching <code>" + kit.escape_html(number) + "</code>.", nil);
+    return nil;
+  }
+  if (watches.count_of_chat(chat_id) >= per_chat_limit) {
+    send(chat_id, parcels.watch_limit_reply(per_chat_limit), nil);
+    return nil;
+  }
+  if (watches.count() >= total_limit) {
+    send(chat_id, "The watch list is full right now. Try again later.", nil);
+    return nil;
+  }
+  let row = watches.add(chat_id, courier, number, parcel.status, watcher.signature_of(parcel), watch_minutes);
+  send(chat_id, parcels.watch_added_reply(row, parcel), nil);
+  return nil;
+}
+
+fn handle_text(chat_id, raw) {
+  let text = trim(raw);
+  let words = split(text, " ");
+  let command = lower(words[0]);
+  if (command == "/start" or command == "/help") {
+    send(chat_id, parcels.help_text(), nil);
+    return nil;
+  }
+  if (command == "/couriers") {
+    send(chat_id, parcels.couriers_text(), nil);
+    return nil;
+  }
+  if (command == "/watching") {
+    send(chat_id, parcels.watching_list(watches.of_chat(chat_id)), nil);
+    return nil;
+  }
+  if (command == "/stop") {
+    if (len(words) < 2) {
+      send(chat_id, "Send /stop with the tracking number.", nil);
+      return nil;
+    }
+    let number = couriers.clean(words[1]);
+    let removed = watches.remove_number(chat_id, number);
+    if (removed == 0) {
+      send(chat_id, "I was not watching <code>" + kit.escape_html(number) + "</code>.", nil);
+    } else {
+      send(chat_id, "Stopped watching <code>" + kit.escape_html(number) + "</code>.", nil);
+    }
+    return nil;
+  }
+  if (command == "/watch") {
+    if (len(words) < 2) {
+      send(chat_id, "Send /watch with the tracking number.", nil);
+      return nil;
+    }
+    let number = couriers.clean(words[1]);
+    let guess = couriers.shape(number);
+    if (guess.kind == "courier") {
+      start_watch(chat_id, guess.courier, number);
+      return nil;
+    }
+    if (guess.kind == "unsupported") {
+      send(chat_id, parcels.blocked_reply(number, guess.courier), parcels.blocked_buttons(guess.courier));
+      return nil;
+    }
+    send(chat_id, parcels.ask_reply(number), parcels.ask_buttons(number));
+    return nil;
+  }
+  if (command == "/id") {
+    send(chat_id, "This chat is <code>" + str(chat_id) + "</code>.", nil);
+    return nil;
+  }
+  let number = number_from(text);
+  if (len(number) < 6) {
+    send(chat_id, parcels.help_text(), nil);
+    return nil;
+  }
+  if (too_soon(chat_id)) {
+    send(chat_id, "Give me a moment between numbers.", nil);
+    return nil;
+  }
+  let outcome = couriers.lookup(number);
+  show_outcome(chat_id, number, outcome);
+  return nil;
+}
+
+fn handle_callback(update) {
+  let query = update.callback_query;
+  if (query == nil) {
+    return nil;
+  }
+  let answer = telegram.call(token, "answerCallbackQuery", { callback_query_id: query.id });
+  if (is_err(answer)) {
+    print "callback answer failed: " + error_of(answer);
+  }
+  let data = str(query.data);
+  let pieces = split(data, ":");
+  if (len(pieces) < 3) {
+    return nil;
+  }
+  let chat = query.message.chat;
+  if (chat == nil) {
+    return nil;
+  }
+  let number = pieces[2];
+  let courier = pieces[1];
+  if (pieces[0] == "w") {
+    start_watch(chat.id, courier, number);
+    return nil;
+  }
+  let outcome = couriers.lookup_with(courier, number);
+  show_outcome(chat.id, number, outcome);
+  return nil;
+}
+
+fn handle_update(update) {
+  let message = update.message;
+  if (message != nil) {
+    let chat = message.chat;
+    let text = message.text;
+    if (chat != nil and text != nil) {
+      handle_text(chat.id, text);
+    }
+    return nil;
+  }
+  handle_callback(update);
+  return nil;
+}
+
+fn get_updates(offset) {
+  return telegram.call(token, "getUpdates", { offset: offset, timeout: poll_hold, allowed_updates: ["message", "callback_query"] });
+}
+
+if (token == nil) {
+  print "set BOT_TOKEN to the token @BotFather gave you, then run this again";
+} else {
+  print "tracker is up, long polling Telegram";
+  let offset = 0;
+  let failures = 0;
+  while (true) {
+    let round = get_updates(offset);
+    if (is_err(round)) {
+      failures = failures + 1;
+      print "poll failed: " + error_of(round);
+      let wait = 2000 * failures;
+      if (wait > 30000) {
+        wait = 30000;
+      }
+      sleep(wait);
+    } else {
+      if (failures > 0) {
+        print "poll recovered";
+      }
+      failures = 0;
+      for (update in unwrap(round)) {
+        handle_update(update);
+        offset = update.update_id + 1;
+      }
+    }
+    watcher.sweep(send);
+  }
+}
