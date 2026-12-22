@@ -47,9 +47,11 @@ by hand.
 
 ## Watching
 
-Watches live in memory. A restart clears them, and a parcel that was being watched has to be watched
-again. moss has no file builtins yet; when it grows `read_file` and `write_file`, the list can go to disk
-and survive a restart.
+Watches live in memory. A restart clears them, and the bot says so the moment you add one: the button
+under the old message still works, so one tap puts the parcel back on watch.
+
+moss has no file builtins yet. Once it grows `read_file`, `write_file` and `append_file`, the list can go
+to disk and survive a restart without anyone tapping again.
 
 ## What is where
 
