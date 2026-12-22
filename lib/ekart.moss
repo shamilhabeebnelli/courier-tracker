@@ -115,6 +115,29 @@ export fn track(number) -> result<any> {
     return err("failed: Ekart did not answer the lookup (" + error_of(answer) + ")");
   }
   let reply = unwrap(answer);
+  if (reply.status == 205) {
+    let again = http_get(page(id), { "accept": "text/html" });
+    if (is_ok(again)) {
+      let second_page = unwrap(again);
+      let fresh = csrf_from(second_page.body);
+      if (len(fresh) > 0) {
+        let retry_headers = headers;
+        retry_headers["csrf-token"] = fresh;
+        let second_cookie = kit.cookie_header(second_page.headers);
+        if (len(second_cookie) > 0) {
+          retry_headers["cookie"] = second_cookie;
+        }
+        let retry = http_post("https://ekartlogistics.com/ekartlogistics-web-routes-api/ekartlogistics-web-proxy/trackings/v2", json_stringify({ tracking_ids: id }), retry_headers);
+        if (is_ok(retry)) {
+          let retry_reply = unwrap(retry);
+          if (retry_reply.status == 200) {
+            return parse(retry_reply.body, id);
+          }
+        }
+      }
+    }
+    return err("failed: Ekart asked for a fresh session twice");
+  }
   if (reply.status != 200) {
     return err("failed: Ekart answered the lookup with status " + str(reply.status));
   }
