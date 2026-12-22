@@ -1,0 +1,355 @@
+module kit;
+
+let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export fn pad2(value) {
+  let n = floor(value);
+  if (n < 10) {
+    return "0" + str(n);
+  }
+  return str(n);
+}
+
+export fn month_name(index) {
+  return months[index];
+}
+
+export fn ist(epoch_seconds) -> map<any> {
+  let shifted = floor(epoch_seconds) + 19800;
+  let total_days = floor(shifted / 86400);
+  let rest = shifted - total_days * 86400;
+  let hour = floor(rest / 3600);
+  let minute = floor((rest - hour * 3600) / 60);
+  let second = floor(rest - hour * 3600 - minute * 60);
+  let z = total_days + 719468;
+  let era = floor(z / 146097);
+  let doe = z - era * 146097;
+  let yoe = floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365);
+  let year = yoe + era * 400;
+  let doy = doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100));
+  let mp = floor((5 * doy + 2) / 153);
+  let day = doy - floor((153 * mp + 2) / 5) + 1;
+  let month = mp + 3;
+  if (mp >= 10) {
+    month = mp - 9;
+    year = year + 1;
+  }
+  let weekday = total_days + 4;
+  weekday = weekday - floor(weekday / 7) * 7;
+  return { year: year, month: month, day: day, hour: hour, minute: minute, second: second, weekday: weekday };
+}
+
+export fn hour12(hour) {
+  let h = hour;
+  if (h == 0) {
+    return "12";
+  }
+  if (h > 12) {
+    return str(h - 12);
+  }
+  return str(h);
+}
+
+export fn ampm(hour) {
+  if (hour < 12) {
+    return "am";
+  }
+  return "pm";
+}
+
+export fn stamp(epoch_seconds) {
+  if (epoch_seconds == nil) {
+    return "";
+  }
+  if (type(epoch_seconds) != "number") {
+    return "";
+  }
+  let parts = ist(epoch_seconds);
+  return str(parts.day) + " " + month_name(parts.month - 1) + " " + str(parts.year) + ", " + hour12(parts.hour) + ":" + pad2(parts.minute) + " " + ampm(parts.hour);
+}
+
+export fn day_stamp(epoch_seconds) {
+  if (epoch_seconds == nil) {
+    return "";
+  }
+  if (type(epoch_seconds) != "number") {
+    return "";
+  }
+  let parts = ist(epoch_seconds);
+  return str(parts.day) + " " + month_name(parts.month - 1) + " " + str(parts.year);
+}
+
+export fn short_stamp(epoch_seconds) {
+  if (epoch_seconds == nil) {
+    return "";
+  }
+  if (type(epoch_seconds) != "number") {
+    return "";
+  }
+  let parts = ist(epoch_seconds);
+  return str(parts.day) + " " + month_name(parts.month - 1) + ", " + hour12(parts.hour) + ":" + pad2(parts.minute) + " " + ampm(parts.hour);
+}
+
+export fn escape_html(text) {
+  if (text == nil) {
+    return "";
+  }
+  let out = replace(str(text), "&", "&amp;");
+  out = replace(out, "<", "&lt;");
+  out = replace(out, ">", "&gt;");
+  return out;
+}
+
+export fn tidy(text) {
+  if (text == nil) {
+    return "";
+  }
+  let out = trim(str(text));
+  out = replace(out, "\n", " ");
+  out = replace(out, "\t", " ");
+  while (contains(out, "  ")) {
+    out = replace(out, "  ", " ");
+  }
+  return trim(out);
+}
+
+export fn digits_only(text) {
+  let kept = "";
+  for (letter in split(str(text), "")) {
+    if (contains("0123456789", letter) and len(letter) == 1) {
+      kept = kept + letter;
+    }
+  }
+  return kept;
+}
+
+export fn letters_only(text) {
+  let kept = "";
+  let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  for (letter in split(upper(str(text)), "")) {
+    if (contains(alphabet, letter) and len(letter) == 1) {
+      kept = kept + letter;
+    }
+  }
+  return kept;
+}
+
+export fn has_letter(text) {
+  return len(letters_only(text)) > 0;
+}
+
+export fn looks_like_date(text) {
+  let value = tidy(text);
+  if (len(value) < 8) {
+    return false;
+  }
+  if (!contains(value, " ")) {
+    return false;
+  }
+  return contains(value, " 20");
+}
+
+export fn looks_like_clock(text) {
+  let value = tidy(text);
+  if (len(value) < 4) {
+    return false;
+  }
+  return contains(value, ":");
+}
+
+export fn parse_clock_date(day_text, clock_text) {
+  let value = tidy(day_text) + " " + tidy(clock_text);
+  let pieces = split(value, " ");
+  if (len(pieces) < 4) {
+    return nil;
+  }
+  let day = num(pieces[0]);
+  let month = 1;
+  let index = 0;
+  while (index < len(months)) {
+    if (lower(months[index]) == lower(pieces[1])) {
+      month = index + 1;
+    }
+    index = index + 1;
+  }
+  let year = num(pieces[2]);
+  let clock = split(pieces[3], ":");
+  let hour = num(clock[0]);
+  let minute = 0;
+  if (len(clock) > 1) {
+    minute = num(clock[1]);
+  }
+  let epoch = days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 - 19800;
+  return epoch;
+}
+
+export fn days_from_civil(year, month, day) {
+  let y = year;
+  if (month <= 2) {
+    y = y - 1;
+  }
+  let era = floor(y / 400);
+  let yoe = y - era * 400;
+  let shifted_month = month;
+  if (month > 2) {
+    shifted_month = month - 3;
+  } else {
+    shifted_month = month + 9;
+  }
+  let doy = floor((153 * shifted_month + 2) / 5) + day - 1;
+  let doe = yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+export fn cookie_header(headers) {
+  let raw = headers["set-cookie"];
+  if (raw == nil) {
+    return "";
+  }
+  let parts = split(str(raw), ",");
+  let pairs = [];
+  for (part in parts) {
+    let piece = trim(part);
+    let halves = split(piece, ";");
+    let pair = trim(halves[0]);
+    if (contains(pair, "=")) {
+      let name = trim(split(pair, "=")[0]);
+      if (len(name) > 0 and len(name) < 40 and !contains(name, " ") and lower(name) != "expires" and lower(name) != "path" and lower(name) != "domain") {
+        push(pairs, pair);
+      }
+    }
+  }
+  return join(pairs, "; ");
+}
+
+export fn find(text, needle) {
+  let parts = split(str(text), str(needle));
+  if (len(parts) < 2) {
+    return -1;
+  }
+  return len(parts[0]);
+}
+
+export fn find_after(text, needle, from) {
+  let head = slice(str(text), from, len(str(text)));
+  let spot = find(head, needle);
+  if (spot < 0) {
+    return -1;
+  }
+  return from + spot;
+}
+
+export fn last_find(text, needle) {
+  let parts = split(str(text), str(needle));
+  if (len(parts) < 2) {
+    return -1;
+  }
+  return len(str(text)) - len(parts[len(parts) - 1]) - len(str(needle));
+}
+
+export fn strip_blocks(html, opener, closer) {
+  let text = str(html);
+  let guard = 0;
+  while (guard < 40) {
+    guard = guard + 1;
+    let start = find(text, opener);
+    if (start < 0) {
+      return text;
+    }
+    let end = find_after(text, closer, start);
+    if (end < 0) {
+      return slice(text, 0, start);
+    }
+    text = slice(text, 0, start) + " " + slice(text, end + len(closer), len(text));
+  }
+  return text;
+}
+
+export fn decode_entities(text) {
+  let out = replace(str(text), "&nbsp;", " ");
+  out = replace(out, "&amp;", "&");
+  out = replace(out, "&quot;", "\"");
+  out = replace(out, "&#39;", "'");
+  out = replace(out, "&lt;", "<");
+  out = replace(out, "&gt;", ">");
+  return out;
+}
+
+export fn tokens(html) {
+  let text = strip_blocks(html, "<script", "</script>");
+  text = strip_blocks(text, "<style", "</style>");
+  let chunks = split(text, "<");
+  let out = [];
+  let lead = tidy(decode_entities(chunks[0]));
+  if (len(lead) > 0) {
+    push(out, lead);
+  }
+  let index = 1;
+  while (index < len(chunks)) {
+    let chunk = chunks[index];
+    let close = find(chunk, ">");
+    if (close >= 0) {
+      let piece = tidy(decode_entities(slice(chunk, close + 1, len(chunk))));
+      if (len(piece) > 0) {
+        push(out, piece);
+      }
+    }
+    index = index + 1;
+  }
+  return out;
+}
+
+export fn from_iso(text) {
+  let value = str(text);
+  let date_part = value;
+  let clock_part = "";
+  let splitter = find(value, "T");
+  if (splitter < 0) {
+    splitter = find(value, " ");
+  }
+  if (splitter > 0) {
+    date_part = slice(value, 0, splitter);
+    clock_part = slice(value, splitter + 1, len(value));
+  }
+  let date_bits = split(date_part, "-");
+  if (len(date_bits) < 3) {
+    return nil;
+  }
+  let year = num(date_bits[0]);
+  let month = num(date_bits[1]);
+  let day = num(date_bits[2]);
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  if (len(clock_part) > 0) {
+    let clock_bits = split(clock_part, ":");
+    if (len(clock_bits) > 0) {
+      hour = num(clock_bits[0]);
+    }
+    if (len(clock_bits) > 1) {
+      minute = num(clock_bits[1]);
+    }
+    if (len(clock_bits) > 2) {
+      second = num(slice(clock_bits[2], 0, 2));
+    }
+  }
+  return days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second - 19800;
+}
+
+export fn words_from_token(token) {
+  let text = replace(str(token), "_", " ");
+  text = lower(text);
+  let out = "";
+  let index = 0;
+  let pieces = split(text, " ");
+  for (piece in pieces) {
+    if (len(piece) > 0) {
+      if (index > 0) {
+        out = out + " ";
+      }
+      out = out + upper(slice(piece, 0, 1)) + slice(piece, 1, len(piece));
+      index = index + 1;
+    }
+  }
+  return out;
+}

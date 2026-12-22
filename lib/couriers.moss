@@ -1,0 +1,158 @@
+module couriers;
+import "./kit.moss" as kit;
+import "./delhivery.moss" as delhivery;
+import "./bluedart.moss" as bluedart;
+import "./ekart.moss" as ekart;
+
+export fn names() {
+  return { delhivery: "Delhivery", bluedart: "Blue Dart", ekart: "Ekart", dtdc: "DTDC", indiapost: "India Post", xpressbees: "XpressBees", amazon: "Amazon", shadowfax: "Shadowfax", ecomexpress: "Ecom Express" };
+}
+
+export fn title_of(id) {
+  let table = names();
+  let found = table[id];
+  if (found == nil) {
+    return id;
+  }
+  return found;
+}
+
+export fn blocked_reason(id) {
+  if (id == "dtdc") {
+    return "DTDC hides tracking behind a picture code on their site, so I cannot read it.";
+  }
+  if (id == "indiapost") {
+    return "India Post and Speed Post put a captcha in front of tracking, so I cannot read them.";
+  }
+  if (id == "xpressbees") {
+    return "XpressBees asks for a captcha and sometimes a phone OTP before showing a parcel.";
+  }
+  if (id == "amazon") {
+    return "Amazon shows tracking only inside your own orders page, after a login.";
+  }
+  if (id == "shadowfax") {
+    return "Shadowfax wants an account token before it answers.";
+  }
+  if (id == "ecomexpress") {
+    return "Ecom Express wants a merchant login before it answers.";
+  }
+  return "That courier does not offer free tracking without a login.";
+}
+
+export fn blocked_link(id) {
+  if (id == "dtdc") {
+    return "https://www.dtdc.in/track-your-shipment/";
+  }
+  if (id == "indiapost") {
+    return "https://www.indiapost.gov.in/";
+  }
+  if (id == "xpressbees") {
+    return "https://www.xpressbees.com/shipment/tracking";
+  }
+  if (id == "amazon") {
+    return "https://www.amazon.in/gp/css/order-history";
+  }
+  if (id == "shadowfax") {
+    return "https://tracker.shadowfax.in/";
+  }
+  if (id == "ecomexpress") {
+    return "https://ecomexpress.in/tracking/";
+  }
+  return "";
+}
+
+export fn clean(number) {
+  let text = upper(trim(str(number)));
+  text = replace(text, " ", "");
+  text = replace(text, "-", "");
+  return text;
+}
+
+export fn shape(number) {
+  let id = clean(number);
+  if (len(id) == 13) {
+    if (slice(id, 11, 13) == "IN") {
+      let middle = slice(id, 2, 11);
+      if (kit.digits_only(middle) == middle) {
+        return { kind: "unsupported", courier: "indiapost" };
+      }
+    }
+  }
+  if (ekart.fits(id)) {
+    return { kind: "courier", courier: "ekart", fallback: nil };
+  }
+  if (kit.digits_only(id) == id) {
+    if (bluedart.fits(id)) {
+      return { kind: "courier", courier: "bluedart", fallback: "delhivery" };
+    }
+    if (len(id) >= 11 and len(id) <= 14) {
+      return { kind: "courier", courier: "delhivery", fallback: "bluedart" };
+    }
+    return { kind: "unknown" };
+  }
+  if (kit.has_letter(id)) {
+    if (len(id) >= 8 and len(id) <= 12) {
+      return { kind: "unsupported", courier: "dtdc" };
+    }
+    return { kind: "unknown" };
+  }
+  return { kind: "unknown" };
+}
+
+export fn run(id, number) -> result<any> {
+  if (id == "delhivery") {
+    return delhivery.track(number);
+  }
+  if (id == "bluedart") {
+    return bluedart.track(number);
+  }
+  if (id == "ekart") {
+    return ekart.track(number);
+  }
+  return err("failed: " + title_of(id) + " is not one I can read");
+}
+
+export fn lookup_with(id, number) -> map {
+  let id_clean = clean(number);
+  let answer = run(id, id_clean);
+  if (is_ok(answer)) {
+    return { kind: "ok", parcel: unwrap(answer) };
+  }
+  let reason = error_of(answer);
+  if (reason == "not_found") {
+    return { kind: "not_found", courier: id };
+  }
+  return { kind: "error", courier: id, message: reason };
+}
+
+export fn lookup(number) -> map {
+  let id = clean(number);
+  if (len(id) < 6) {
+    return { kind: "ask" };
+  }
+  let guess = shape(id);
+  if (guess.kind == "unsupported") {
+    return { kind: "unsupported", courier: guess.courier };
+  }
+  if (guess.kind == "unknown") {
+    return { kind: "ask" };
+  }
+  let first = run(guess.courier, id);
+  if (is_ok(first)) {
+    return { kind: "ok", parcel: unwrap(first) };
+  }
+  let reason = error_of(first);
+  if (reason != "not_found") {
+    return { kind: "error", courier: guess.courier, message: reason };
+  }
+  if (guess.fallback != nil) {
+    let second = run(guess.fallback, id);
+    if (is_ok(second)) {
+      return { kind: "ok", parcel: unwrap(second) };
+    }
+    if (error_of(second) != "not_found") {
+      return { kind: "error", courier: guess.fallback, message: error_of(second) };
+    }
+  }
+  return { kind: "not_found", courier: guess.courier };
+}
