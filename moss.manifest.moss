@@ -1,0 +1,5 @@
+let project = {
+  name: "courier-tracker",
+  version: "0.1.0",
+  dependencies: {}
+};
