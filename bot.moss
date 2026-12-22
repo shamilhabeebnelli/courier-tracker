@@ -218,10 +218,17 @@ fn handle_update(update) {
   let message = update.message;
   if (message != nil) {
     let chat = message.chat;
-    let text = message.text;
-    if (chat != nil and text != nil) {
-      handle_text(chat.id, text);
+    if (chat == nil) {
+      return nil;
     }
+    let text = message.text;
+    if (text == nil) {
+      if (chat.type == "private") {
+        send(chat.id, "I read text. Send me a tracking number and I will take it from there.", nil);
+      }
+      return nil;
+    }
+    handle_text(chat.id, text);
     return nil;
   }
   handle_callback(update);
