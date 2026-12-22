@@ -103,6 +103,15 @@ test("a watch waits its turn and stops when removed", fn () {
   assert_equal(len(watches.due(floor(clock()) + 60 * 60)), 0);
 });
 
+test("a watch still works in memory when the file cannot be written", fn () {
+  watches.configure("/proc/nowhere/watches.json");
+  let row = watches.add(6, "delhivery", "34812020282532", "On the way", "sig", 15);
+  assert_equal(watches.durable(), false);
+  assert_equal(len(watches.of_chat(6)), 1);
+  assert_equal(parcels.watching_list(watches.of_chat(6), false), parcels.watching_list(watches.of_chat(6), false));
+  watches.remove(row.id);
+});
+
 test("a track reply names the courier, the number and the status", fn () {
   let parcel = unwrap(delhivery.parse(delhivery_body, "34812020282532"));
   let text = parcels.track_reply(parcel);

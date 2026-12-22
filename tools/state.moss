@@ -1,0 +1,11 @@
+import "../lib/watches.moss" as watches;
+
+let path = env("WATCH_FILE");
+if (path == nil) {
+  path = "/tmp/courier-watch-state.json";
+}
+let loaded = watches.configure(path);
+print "loaded " + str(loaded) + " watch(es) from " + path;
+watches.add(99, "delhivery", "34812020282532", "On the way", "signature", 15);
+print "durable: " + str(watches.durable());
+print "in the list: " + str(watches.count());

@@ -115,7 +115,7 @@ fn start_watch(chat_id, courier, number) {
     return nil;
   }
   let row = watches.add(chat_id, courier, number, parcel.status, watcher.signature_of(parcel), watch_minutes);
-  send(chat_id, parcels.watch_added_reply(row, parcel), nil);
+  send(chat_id, parcels.watch_added_reply(row, parcel, watches.durable()), nil);
   return nil;
 }
 
@@ -132,7 +132,7 @@ fn handle_text(chat_id, raw) {
     return nil;
   }
   if (command == "/watching") {
-    send(chat_id, parcels.watching_list(watches.of_chat(chat_id)), nil);
+    send(chat_id, parcels.watching_list(watches.of_chat(chat_id), watches.durable()), nil);
     return nil;
   }
   if (command == "/stop") {
@@ -242,6 +242,17 @@ fn get_updates(offset) {
 if (token == nil) {
   print "set BOT_TOKEN to the token @BotFather gave you, then run this again";
 } else {
+  let watch_file = env("WATCH_FILE");
+  if (watch_file == nil) {
+    watch_file = "watches.json";
+  }
+  let restored = watches.configure(watch_file);
+  if (restored > 0) {
+    print "picked up " + str(restored) + " watches from " + watch_file;
+  }
+  if (!watches.durable()) {
+    print "cannot write " + watch_file + ", so watches will not survive a restart";
+  }
   print "tracker is up, long polling Telegram";
   let offset = 0;
   let failures = 0;

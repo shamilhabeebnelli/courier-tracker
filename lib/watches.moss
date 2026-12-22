@@ -1,15 +1,86 @@
 module watches;
 
 let items = {};
+let file = "";
+let saving = true;
+let keep_days = 14;
 
 export fn key(chat_id, courier, number) {
   return str(chat_id) + "|" + courier + "|" + number;
 }
 
+export fn configure(path) {
+  file = path;
+  return load();
+}
+
+export fn where() {
+  return file;
+}
+
+export fn durable() {
+  return saving and file != "";
+}
+
+fn load() {
+  if (file == "") {
+    return 0;
+  }
+  let text = read_file(file);
+  if (is_err(text)) {
+    return 0;
+  }
+  let parsed = parse_json(unwrap(text));
+  if (is_err(parsed)) {
+    return 0;
+  }
+  let rows = unwrap(parsed);
+  if (type(rows) != "list") {
+    return 0;
+  }
+  let loaded = 0;
+  let now = floor(clock());
+  for (row in rows) {
+    if (type(row) == "map") {
+      if (row.id != nil and row.removed != true and now - row.started < keep_days * 86400) {
+        items[row.id] = row;
+        loaded = loaded + 1;
+      }
+    }
+  }
+  return loaded;
+}
+
+fn save() {
+  if (file == "" or saving == false) {
+    return false;
+  }
+  let written = write_file(file, json_stringify(all()));
+  if (is_err(written)) {
+    saving = false;
+    print "watch file refused the write: " + error_of(written);
+    return false;
+  }
+  return true;
+}
+
 export fn add(chat_id, courier, number, status, signature, minutes) {
   let id = key(chat_id, courier, number);
   let now = floor(clock());
-  items[id] = { id: id, chat_id: chat_id, courier: courier, number: number, last_status: status, signature: signature, minutes: minutes, due: now + minutes * 60, failures: 0, started: now, removed: false };
+  items[id] = {
+    id: id,
+    chat_id: chat_id,
+    courier: courier,
+    number: number,
+    last_status: status,
+    signature: signature,
+    minutes: minutes,
+    due: now + minutes * 60,
+    failures: 0,
+    started: now,
+    removed: false
+  };
+  save();
   return items[id];
 }
 
@@ -69,6 +140,7 @@ export fn touch(id, status, signature, minutes) {
   row.signature = signature;
   row.failures = 0;
   row.due = floor(clock()) + minutes * 60;
+  save();
   return row;
 }
 
@@ -83,6 +155,7 @@ export fn failed(id, minutes) {
     wait = 60;
   }
   row.due = floor(clock()) + wait * 60;
+  save();
   return row.failures;
 }
 
@@ -92,6 +165,7 @@ export fn remove(id) {
     return false;
   }
   row.removed = true;
+  save();
   return true;
 }
 
@@ -102,6 +176,9 @@ export fn remove_number(chat_id, number) {
       row.removed = true;
       removed = removed + 1;
     }
+  }
+  if (removed > 0) {
+    save();
   }
   return removed;
 }

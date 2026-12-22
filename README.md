@@ -40,18 +40,18 @@ node bin/moss.js app/bot.moss
 ```
 
 `BOT_TOKEN` is the token @BotFather gives you. `WATCH_MINUTES` changes the watch interval; it defaults to
-15 and never drops below 5, because these are other people's servers.
+15 and never drops below 5, because these are other people's servers. `WATCH_FILE` is where the watch list
+is kept, `watches.json` by default.
 
 The Dockerfile clones moss at the commit this was tested with, so the image builds with nothing installed
 by hand.
 
 ## Watching
 
-Watches live in memory. A restart clears them, and the bot says so the moment you add one: the button
-under the old message still works, so one tap puts the parcel back on watch.
-
-moss has no file builtins yet. Once it grows `read_file`, `write_file` and `append_file`, the list can go
-to disk and survive a restart without anyone tapping again.
+Watches are written to a file, so a restart picks them up again. `WATCH_FILE` sets the path and defaults
+to `watches.json` in the working directory; point it at a mounted volume if the file has to outlive the
+machine and not only the process. If the write fails, the bot keeps the list in memory and tells you when
+you add one that a restart will clear it.
 
 ## What is where
 
@@ -66,6 +66,7 @@ lib/watches.moss      the watch list
 lib/watcher.moss      one sweep over the watches that are due
 lib/kit.moss          dates, text, cookies
 tools/check.moss      a live check against real numbers
+tools/state.moss      writes the watch file and reads it back
 ```
 
 ## Tests
@@ -76,6 +77,13 @@ moss test
 
 The tests cover the three parsers against saved replies, the number shapes, the India date conversion and
 the watch list. They do not touch the network.
+
+`moss test` runs without a file system, so the tests check the memory side of the watch list. The file
+round trip is `tools/state.moss`: run it twice and the second run prints the watch the first one wrote.
+
+```
+WATCH_FILE=/tmp/watches.json node bin/moss.js app/tools/state.moss
+```
 
 `tools/check.moss` does touch the network and is the one to run when a courier changes something:
 

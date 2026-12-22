@@ -156,7 +156,7 @@ export fn failure_reply(courier) {
   return "<b>" + kit.escape_html(name) + "</b> did not answer properly just now. Try again in a minute.";
 }
 
-export fn watch_added_reply(watch, parcel) {
+export fn watch_added_reply(watch, parcel, durable) {
   let lines = [];
   push(lines, "Watching <code>" + kit.escape_html(watch.number) + "</code> on <b>" + kit.escape_html(couriers.title_of(watch.courier)) + "</b>.");
   push(lines, "I check every " + str(watch.minutes) + " minutes, message you when something new appears, and stop once it is delivered.");
@@ -164,7 +164,11 @@ export fn watch_added_reply(watch, parcel) {
   if (parcel != nil) {
     push(lines, "Right now: " + kit.escape_html(parcel.status));
   }
-  push(lines, "One thing to know: a restart clears my watch list. If I go quiet, tap the button under the parcel again and I will pick it up.");
+  if (durable) {
+    push(lines, "This one is written down, so a restart keeps it.");
+  } else {
+    push(lines, "One thing to know: a restart clears my watch list. If I go quiet, tap the button under the parcel again and I will pick it up.");
+  }
   return join(lines, "\n\n");
 }
 
@@ -189,8 +193,11 @@ export fn moved_reply(watch, parcel) {
   return join(lines, "\n");
 }
 
-export fn watching_list(rows) {
+export fn watching_list(rows, durable) {
   if (len(rows) == 0) {
+    if (durable) {
+      return "Nothing on watch. Send a tracking number and tap \"Tell me when it moves\".";
+    }
     return "Nothing on watch. Send a tracking number and tap \"Tell me when it moves\". If I restarted since you added one, tap that button again and I will pick it up.";
   }
   let lines = ["<b>On watch</b>"];
