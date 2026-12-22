@@ -182,12 +182,7 @@ export fn parse(text, id) -> result<any> {
   if (type(parcel_rows.expectedDeliveryDate) == "number") {
     expected = floor(parcel_rows.expectedDeliveryDate / 1000);
   }
-  let ordered = [];
-  let index = len(scans) - 1;
-  while (index >= 0) {
-    push(ordered, scans[index]);
-    index = index - 1;
-  }
+  let ordered = kit.newest_first(scans);
   let parcel = { courier: "ekart", courier_name: title(), number: id, status: status_words(newest), detail: "", updated: updated, expected: kit.day_stamp(expected), origin: kit.tidy(parcel_rows.sourceCity), destination: kit.tidy(parcel_rows.destinationCity), finished: finished(newest), page: page(id), scans: ordered };
   return ok(parcel);
 }

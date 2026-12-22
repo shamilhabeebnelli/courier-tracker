@@ -124,6 +124,6 @@ export fn parse(text, number) -> result<any> {
       }
     }
   }
-  let parcel = { courier: "delhivery", courier_name: title(), number: number, status: status_words(code), detail: detail, updated: updated, expected: kit.tidy(row.deliveryDate), origin: "", destination: "", finished: finished(code), page: page(number), scans: scans };
+  let parcel = { courier: "delhivery", courier_name: title(), number: number, status: status_words(code), detail: detail, updated: updated, expected: kit.tidy(row.deliveryDate), origin: "", destination: "", finished: finished(code), page: page(number), scans: kit.newest_first(scans) };
   return ok(parcel);
 }

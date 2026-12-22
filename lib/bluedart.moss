@@ -140,6 +140,6 @@ export fn parse(body, number) -> result<any> {
   if (len(recipient) > 0 and finished(status)) {
     detail = "Received by " + recipient;
   }
-  let parcel = { courier: "bluedart", courier_name: title(), number: number, status: kit.tidy(status), detail: detail, updated: updated, expected: "", origin: kit.tidy(origin), destination: kit.tidy(destination), finished: finished(status), page: page(number), scans: scans };
+  let parcel = { courier: "bluedart", courier_name: title(), number: number, status: kit.tidy(status), detail: detail, updated: updated, expected: "", origin: kit.tidy(origin), destination: kit.tidy(destination), finished: finished(status), page: page(number), scans: kit.newest_first(scans) };
   return ok(parcel);
 }

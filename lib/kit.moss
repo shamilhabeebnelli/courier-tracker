@@ -353,3 +353,33 @@ export fn words_from_token(token) {
   }
   return out;
 }
+
+fn stamp_of(row) {
+  if (row.when == nil) {
+    return -1;
+  }
+  return row.when;
+}
+
+export fn newest_first(rows) {
+  let out = [];
+  for (row in rows) {
+    push(out, row);
+  }
+  let index = 0;
+  while (index < len(out)) {
+    let j = index;
+    while (j > 0) {
+      let left = out[j - 1];
+      let right = out[j];
+      if (stamp_of(left) >= stamp_of(right)) {
+        break;
+      }
+      out[j - 1] = right;
+      out[j] = left;
+      j = j - 1;
+    }
+    index = index + 1;
+  }
+  return out;
+}
