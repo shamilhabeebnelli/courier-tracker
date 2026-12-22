@@ -1,0 +1,119 @@
+import "../lib/kit.moss" as kit;
+import "../lib/delhivery.moss" as delhivery;
+import "../lib/bluedart.moss" as bluedart;
+import "../lib/ekart.moss" as ekart;
+import "../lib/couriers.moss" as couriers;
+import "../lib/parcels.moss" as parcels;
+import "../lib/watches.moss" as watches;
+
+let delhivery_body = "{\"statusCode\":200,\"message\":\"Success\",\"data\":[{\"awb\":\"34812020282532\",\"deliveryDate\":\"24 Dec 2026, Evening\",\"hqStatus\":\"Pending\",\"status\":{\"instructions\":\"Consignee Unavailable\",\"status\":\"REACHED_DEST_CITY\",\"statusDateTime\":\"2026-12-22T11:23:25.002000\"},\"trackingStates\":[{\"label\":\"On the Way\",\"scans\":[{\"cityLocation\":\"Arambag\",\"scan\":\"Pending\",\"scanDateTime\":\"\",\"scanNslRemark\":\"Delivery attempt missed: Recipient unavailable\"}]}]}]}";
+
+let delhivery_missing = "{\"statusCode\":200,\"message\":\"invalid AWB or very old package\",\"data\":[]}";
+
+let bluedart_page = "<table><tr><td>Shipment Details</td></tr><tr><td>Waybill No</td><td>78055328330</td></tr><tr><td>Pickup Date</td><td>13 Dec 2026</td></tr><tr><td>From</td><td>New Delhi</td></tr><tr><td>To</td><td>Halvad</td></tr><tr><td>Status</td><td>Shipment Delivered</td></tr><tr><td>Date of Delivery</td><td>21 Dec 2026</td></tr><tr><td>Time of Delivery</td><td>15:54</td></tr><tr><td>Recipient</td><td>Dhdhdh</td></tr><tr><td>Status and Scans</td></tr><tr><td>Location</td><td>Details</td><td>Date</td><td>Time</td></tr><tr><td>*</td><td>Halvad</td><td>Shipment Delivered</td><td>21 Dec 2026</td><td>15:54</td></tr><tr><td>Halvad</td><td>Shipment Out For Delivery</td><td>21 Dec 2026</td><td>10:36</td></tr><tr><td>Halvad</td><td>Consignee Not Available</td><td>20 Dec 2026</td><td>13:47</td></tr></table>";
+
+let bluedart_missing = "<html><body><p>Records Not Found -</p><p>There is no information on the Waybill.</p></body></html>";
+
+let ekart_body = "{\"SRSC8660157797\":{\"expectedDeliveryDate\":1797573600000,\"sourceCity\":\"DIBRUGARH\",\"destinationCity\":\"GURUGRAM\",\"shipmentTrackingDetails\":[{\"date\":1796903930000,\"city\":\"Gurgaon\",\"statusDetails\":\"Shipment Created\"},{\"date\":1797477716000,\"city\":\"DULIAJAN\",\"statusDetails\":\"Out For Delivery\"},{\"date\":1797487170000,\"city\":\"DULIAJAN\",\"statusDetails\":\"Unsuccessful Delivery attempt failed(No response from customer)\"}]}}";
+
+test("a delhivery parcel reads as words", fn () {
+  let answer = delhivery.parse(delhivery_body, "34812020282532");
+  assert_true(is_ok(answer));
+  let parcel = unwrap(answer);
+  assert_equal(parcel.status, "Reached the destination city");
+  assert_equal(parcel.detail, "Consignee Unavailable");
+  assert_equal(parcel.expected, "24 Dec 2026, Evening");
+  assert_equal(len(parcel.scans), 1);
+  assert_equal(parcel.scans[0].where, "Arambag");
+  assert_equal(parcel.finished, false);
+  assert_equal(kit.stamp(parcel.updated), "22 Dec 2026, 11:23 am");
+});
+
+test("a delhivery number nobody has reads as not found", fn () {
+  assert_equal(error_of(delhivery.parse(delhivery_missing, "34812020282532")), "not_found");
+});
+
+test("a delhivery reply for another parcel is not found", fn () {
+  assert_equal(error_of(delhivery.parse(delhivery_body, "99999999999999")), "not_found");
+});
+
+test("a blue dart page gives status, route and scans", fn () {
+  let answer = bluedart.parse(bluedart_page, "78055328330");
+  assert_true(is_ok(answer));
+  let parcel = unwrap(answer);
+  assert_equal(parcel.status, "Shipment Delivered");
+  assert_equal(parcel.origin, "New Delhi");
+  assert_equal(parcel.destination, "Halvad");
+  assert_equal(len(parcel.scans), 3);
+  assert_equal(parcel.scans[0].where, "Halvad");
+  assert_equal(parcel.scans[0].what, "Shipment Delivered");
+  assert_equal(kit.short_stamp(parcel.scans[0].when), "21 Dec, 3:54 pm");
+  assert_equal(parcel.finished, true);
+  assert_equal(parcel.detail, "Received by Dhdhdh");
+});
+
+test("a blue dart page with no records is not found", fn () {
+  assert_equal(error_of(bluedart.parse(bluedart_missing, "78055328330")), "not_found");
+});
+
+test("an ekart parcel reads newest first", fn () {
+  let answer = ekart.parse(ekart_body, "SRSC8660157797");
+  assert_true(is_ok(answer));
+  let parcel = unwrap(answer);
+  assert_equal(len(parcel.scans), 3);
+  assert_equal(parcel.scans[0].what, "Unsuccessful Delivery attempt failed(No response from customer)");
+  assert_equal(parcel.scans[2].what, "Shipment created");
+  assert_equal(parcel.origin, "DIBRUGARH");
+  assert_equal(parcel.destination, "GURUGRAM");
+  assert_equal(parcel.finished, false);
+});
+
+test("an ekart number it does not know is not found", fn () {
+  assert_equal(error_of(ekart.parse("{}", "SRSC8660157797")), "not_found");
+});
+
+test("the shape of a number points at a courier", fn () {
+  assert_equal(couriers.shape("SRSC8660157797").courier, "ekart");
+  assert_equal(couriers.shape("78055328330").courier, "bluedart");
+  assert_equal(couriers.shape("34812020282532").courier, "delhivery");
+  assert_equal(couriers.shape("EE123456789IN").kind, "unsupported");
+  assert_equal(couriers.shape("7X109890615").courier, "dtdc");
+  assert_equal(couriers.shape("hello").kind, "unknown");
+});
+
+test("a number with spaces is cleaned", fn () {
+  assert_equal(couriers.clean(" 3481 2020 282532 "), "34812020282532");
+  assert_equal(couriers.clean("78055328330-1"), "780553283301");
+});
+
+test("dates read as india time", fn () {
+  assert_equal(kit.stamp(1797910000), "22 Dec 2026, 8:56 am");
+  assert_equal(kit.day_stamp(1797910000), "22 Dec 2026");
+  assert_equal(kit.from_iso("2026-12-22T11:23:25.002000"), 1797918805);
+  assert_equal(kit.parse_clock_date("21 Dec 2026", "15:54"), 1797848640);
+});
+
+test("a watch waits its turn and stops when removed", fn () {
+  let row = watches.add(7, "delhivery", "34812020282532", "On the way", "one", 15);
+  assert_equal(len(watches.due(floor(clock()) + 10)), 0);
+  assert_equal(len(watches.due(floor(clock()) + 16 * 60)), 1);
+  watches.touch(row.id, "Delivered", "two", 15);
+  assert_equal(watches.by_id(row.id).signature, "two");
+  watches.remove(row.id);
+  assert_equal(len(watches.due(floor(clock()) + 60 * 60)), 0);
+});
+
+test("a track reply names the courier, the number and the status", fn () {
+  let parcel = unwrap(delhivery.parse(delhivery_body, "34812020282532"));
+  let text = parcels.track_reply(parcel);
+  assert_true(contains(text, "Delhivery"));
+  assert_true(contains(text, "34812020282532"));
+  assert_true(contains(text, "Reached the destination city"));
+  assert_true(contains(text, "Arambag"));
+});
+
+test("an unsupported courier is explained, not guessed", fn () {
+  let text = parcels.blocked_reply("EE123456789IN", "indiapost");
+  assert_true(contains(text, "captcha"));
+  assert_true(contains(text, "indiapost.gov.in"));
+});

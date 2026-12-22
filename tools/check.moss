@@ -1,0 +1,24 @@
+import "../lib/couriers.moss" as couriers;
+import "../lib/kit.moss" as kit;
+
+let list = env("NUMBERS");
+
+if (list == nil) {
+  print "set NUMBERS to a comma separated list of tracking numbers";
+} else {
+  for (raw in split(list, ",")) {
+    let number = couriers.clean(raw);
+    if (len(number) > 0) {
+      let outcome = couriers.lookup(number);
+      if (outcome.kind == "ok") {
+        let parcel = outcome.parcel;
+        print number + " -> " + parcel.courier_name + " · " + parcel.status + " · " + str(len(parcel.scans)) + " scans · finished " + str(parcel.finished);
+        if (len(parcel.scans) > 0) {
+          print "   newest: " + kit.short_stamp(parcel.scans[0].when) + " · " + parcel.scans[0].where + " · " + parcel.scans[0].what;
+        }
+      } else {
+        print number + " -> " + outcome.kind + " (" + str(outcome.courier) + ")";
+      }
+    }
+  }
+}
