@@ -1,0 +1,79 @@
+module trackon;
+import "./kit.moss" as kit;
+
+export fn title() {
+  return "TrackOn";
+}
+
+export fn page(number) {
+  return "https://www.trackon.in/courier-tracking";
+}
+
+export fn fits(number) {
+  let digits = kit.digits_only(number);
+  if (digits != number) {
+    return false;
+  }
+  return len(digits) == 12;
+}
+
+export fn track(number) -> result<any> {
+  let headers = { "content-type": "application/x-www-form-urlencoded", "accept": "text/html", "referer": "https://www.trackon.in/courier-tracking" };
+  let answer = http_post("https://www.trackon.in/courier-tracking", "awbSingleTrackingId=" + number, headers);
+  if (is_err(answer)) {
+    return err("failed: TrackOn did not answer");
+  }
+  let reply = unwrap(answer);
+  if (reply.status != 200) {
+    return err("failed: TrackOn answered " + str(reply.status));
+  }
+  return parse(reply.body, number);
+}
+
+fn card_of(html) {
+  let start = kit.find(html, "id=\"trk-results\"");
+  if (start < 0) {
+    return "";
+  }
+  let card = slice(html, start, len(html));
+  let stop = kit.find(card, "</section>");
+  if (stop > 0) {
+    card = slice(card, 0, stop);
+  }
+  return card;
+}
+
+fn message_of(card) {
+  let spot = kit.find(card, "trk-msg");
+  if (spot < 0) {
+    return "";
+  }
+  let open = kit.find_after(card, ">", spot);
+  if (open < 0) {
+    return "";
+  }
+  let close = kit.find_after(card, "<", open + 1);
+  if (close < 0) {
+    return kit.tidy(slice(card, open + 1, len(card)));
+  }
+  return kit.tidy(slice(card, open + 1, close));
+}
+
+export fn parse(body, number) -> result<any> {
+  let card = card_of(str(body));
+  if (len(card) == 0) {
+    return err("failed: TrackOn sent a page without a result");
+  }
+  let message = message_of(card);
+  if (len(message) == 0) {
+    return err("unread: TrackOn answered with a page this bot cannot read yet");
+  }
+  let low = lower(message);
+  if (contains(low, "valid awb")) {
+    return err("not_found");
+  }
+  if (contains(low, "no tracking information")) {
+    return err("not_found");
+  }
+  return err("failed: TrackOn said " + message);
+}

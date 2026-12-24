@@ -3,9 +3,10 @@ import "./kit.moss" as kit;
 import "./delhivery.moss" as delhivery;
 import "./bluedart.moss" as bluedart;
 import "./ekart.moss" as ekart;
+import "./trackon.moss" as trackon;
 
 export fn names() {
-  return { delhivery: "Delhivery", bluedart: "Blue Dart", ekart: "Ekart", dtdc: "DTDC", indiapost: "India Post", xpressbees: "XpressBees", amazon: "Amazon", shadowfax: "Shadowfax", ecomexpress: "Ecom Express" };
+  return { delhivery: "Delhivery", bluedart: "Blue Dart", ekart: "Ekart", trackon: "TrackOn", dtdc: "DTDC", indiapost: "India Post", xpressbees: "XpressBees", amazon: "Amazon", shadowfax: "Shadowfax", ecomexpress: "Ecom Express" };
 }
 
 export fn title_of(id) {
@@ -85,7 +86,10 @@ export fn shape(number) {
     if (bluedart.fits(id)) {
       return { kind: "courier", courier: "bluedart", fallback: "delhivery" };
     }
-    if (len(id) >= 11 and len(id) <= 14) {
+    if (len(id) == 12) {
+      return { kind: "ambiguous", options: ["delhivery", "trackon"] };
+    }
+    if (len(id) == 11 or len(id) == 13 or len(id) == 14) {
       return { kind: "courier", courier: "delhivery", fallback: "bluedart" };
     }
     return { kind: "unknown" };
@@ -109,6 +113,9 @@ export fn run(id, number) -> result<any> {
   if (id == "ekart") {
     return ekart.track(number);
   }
+  if (id == "trackon") {
+    return trackon.track(number);
+  }
   return err("failed: " + title_of(id) + " is not one I can read");
 }
 
@@ -122,6 +129,9 @@ export fn lookup_with(id, number) -> map {
   if (reason == "not_found") {
     return { kind: "not_found", courier: id };
   }
+  if (slice(reason, 0, 6) == "unread") {
+    return { kind: "unread", courier: id };
+  }
   return { kind: "error", courier: id, message: reason };
 }
 
@@ -133,6 +143,9 @@ export fn lookup(number) -> map {
   let guess = shape(id);
   if (guess.kind == "unsupported") {
     return { kind: "unsupported", courier: guess.courier };
+  }
+  if (guess.kind == "ambiguous") {
+    return { kind: "ambiguous", options: guess.options };
   }
   if (guess.kind == "unknown") {
     return { kind: "ask" };
@@ -155,4 +168,141 @@ export fn lookup(number) -> map {
     }
   }
   return { kind: "not_found", courier: guess.courier };
+}
+
+export fn reads(id) {
+  return id == "delhivery" or id == "bluedart" or id == "ekart" or id == "trackon";
+}
+
+export fn page_of(id, number) {
+  if (id == "delhivery") {
+    return delhivery.page(number);
+  }
+  if (id == "bluedart") {
+    return bluedart.page(number);
+  }
+  if (id == "ekart") {
+    return ekart.page(number);
+  }
+  if (id == "trackon") {
+    return trackon.page(number);
+  }
+  return blocked_link(id);
+}
+
+fn alnum_pieces(text) {
+  let out = [];
+  let current = "";
+  for (letter in split(str(text), "")) {
+    if (len(letter) == 1 and contains("abcdefghijklmnopqrstuvwxyz0123456789", lower(letter))) {
+      current = current + letter;
+    } else {
+      if (len(current) > 0) {
+        push(out, current);
+        current = "";
+      }
+    }
+  }
+  if (len(current) > 0) {
+    push(out, current);
+  }
+  return out;
+}
+
+export fn courier_of_host(host) {
+  let low = lower(str(host));
+  if (contains(low, "trackon")) {
+    return "trackon";
+  }
+  if (contains(low, "delhivery")) {
+    return "delhivery";
+  }
+  if (contains(low, "bluedart")) {
+    return "bluedart";
+  }
+  if (contains(low, "ekart") or contains(low, "flipkart")) {
+    return "ekart";
+  }
+  if (contains(low, "dtdc")) {
+    return "dtdc";
+  }
+  if (contains(low, "indiapost") or contains(low, "cept.gov")) {
+    return "indiapost";
+  }
+  if (contains(low, "xpressbees")) {
+    return "xpressbees";
+  }
+  if (contains(low, "amazon")) {
+    return "amazon";
+  }
+  if (contains(low, "shadowfax")) {
+    return "shadowfax";
+  }
+  if (contains(low, "ecomexpress")) {
+    return "ecomexpress";
+  }
+  return "";
+}
+
+fn fits_courier(id, number) {
+  if (id == "delhivery") {
+    return delhivery.fits(number);
+  }
+  if (id == "bluedart") {
+    return bluedart.fits(number);
+  }
+  if (id == "ekart") {
+    return ekart.fits(number);
+  }
+  if (id == "trackon") {
+    return trackon.fits(number);
+  }
+  return false;
+}
+
+export fn from_url(text) {
+  let raw = trim(str(text));
+  let low = lower(raw);
+  if (!contains(low, "http")) {
+    return nil;
+  }
+  let start = kit.find(low, "http");
+  let rest = slice(raw, start, len(raw));
+  let stop = kit.find(rest, " ");
+  if (stop > 0) {
+    rest = slice(rest, 0, stop);
+  }
+  let body = rest;
+  let scheme = kit.find(body, "://");
+  if (scheme >= 0) {
+    body = slice(body, scheme + 3, len(body));
+  }
+  let slash = kit.find(body, "/");
+  let host = body;
+  if (slash >= 0) {
+    host = slice(body, 0, slash);
+  }
+  let courier = courier_of_host(host);
+  let best = "";
+  for (piece in alnum_pieces(body)) {
+    if (len(piece) >= 6) {
+      let candidate = clean(piece);
+      if (kit.digits_only(candidate) == "") {
+        candidate = "";
+      }
+      if (len(candidate) > 0 and len(courier) > 0 and fits_courier(courier, candidate)) {
+        return { kind: "link", courier: courier, number: candidate };
+      }
+      if (len(candidate) > len(best) and len(candidate) > 0 and shape(candidate).kind != "unknown") {
+        best = candidate;
+      }
+    }
+  }
+  if (len(courier) > 0) {
+    return { kind: "link", courier: courier, number: best };
+  }
+  if (len(best) > 0) {
+    return { kind: "link", courier: "", number: best };
+  }
+  return nil;
 }
