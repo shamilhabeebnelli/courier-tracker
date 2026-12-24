@@ -113,14 +113,44 @@ export fn not_found_reply(number, courier) {
 
 export fn not_found_buttons(number) {
   let rows = [];
-  push(rows, [{ text: "Delhivery", callback_data: "c:delhivery:" + number }, { text: "Blue Dart", callback_data: "c:bluedart:" + number }, { text: "Ekart", callback_data: "c:ekart:" + number }]);
+  push(rows, [{ text: "Delhivery", callback_data: "c:delhivery:" + number }, { text: "Blue Dart", callback_data: "c:bluedart:" + number }]);
+  push(rows, [{ text: "Ekart", callback_data: "c:ekart:" + number }, { text: "TrackOn", callback_data: "c:trackon:" + number }]);
   return { inline_keyboard: rows };
+}
+
+export fn pick_reply(number, options) {
+  let names = [];
+  for (id in options) {
+    push(names, couriers.title_of(id));
+  }
+  return "A number like <code>" + kit.escape_html(number) + "</code> could be " + join(names, " or ") + ". Which one is it?";
+}
+
+export fn pick_buttons(number, options) {
+  let row = [];
+  for (id in options) {
+    push(row, { text: couriers.title_of(id), callback_data: "c:" + id + ":" + number });
+  }
+  return { inline_keyboard: [row] };
+}
+
+export fn link_buttons(courier, number) {
+  let link = couriers.page_of(courier, number);
+  if (len(link) == 0) {
+    return nil;
+  }
+  return { inline_keyboard: [[{ text: "Open on " + couriers.title_of(courier), url: link }]] };
+}
+
+export fn unread_reply(number, courier) {
+  let name = couriers.title_of(courier);
+  return "<b>" + kit.escape_html(name) + "</b> · <code>" + kit.escape_html(number) + "</code>\n\n" + kit.escape_html(name) + " answered, but the page it sent for this number is not one I can read yet, so I will not guess a status. Their own page shows it.";
 }
 
 export fn ask_reply(number) {
   let lines = [];
   push(lines, "I cannot tell the courier from <code>" + kit.escape_html(number) + "</code>. Which one is it?");
-  push(lines, "I can read Delhivery, Blue Dart and Ekart myself.");
+  push(lines, "I can read Delhivery, Blue Dart, Ekart and TrackOn myself.");
   push(lines, "DTDC, India Post, Speed Post, XpressBees, Amazon, Shadowfax and Ecom Express all put a captcha or a login in front of tracking, so I can only point you at their page.");
   return join(lines, "\n\n");
 }
@@ -211,7 +241,7 @@ export fn help_text() {
   let lines = [];
   push(lines, "<b>Parcel tracking</b>");
   push(lines, "Send me a tracking number and I will work out the courier, then show the status and the scans in plain words.");
-  push(lines, "I read Delhivery, Blue Dart and Ekart. For DTDC, India Post, Speed Post, XpressBees, Amazon, Shadowfax and Ecom Express I explain what is in the way and link their page.");
+  push(lines, "I read Delhivery, Blue Dart, Ekart and TrackOn. For DTDC, India Post, Speed Post, XpressBees, Amazon, Shadowfax and Ecom Express I explain what is in the way and link their page.");
   push(lines, "<b>Commands</b>\n/watch &lt;number&gt;: message me when it moves\n/watching: what is on watch\n/stop &lt;number&gt;: stop watching\n/couriers: what works and what does not");
   return join(lines, "\n\n");
 }
@@ -219,7 +249,7 @@ export fn help_text() {
 export fn couriers_text() {
   let lines = [];
   push(lines, "<b>What I can read</b>");
-  push(lines, "Delhivery: works\nBlue Dart: works\nEkart: works");
+  push(lines, "Delhivery: works\nBlue Dart: works\nEkart: works\nTrackOn: 12-digit numbers, from their own tracking page");
   push(lines, "<b>What I cannot</b>");
   push(lines, "DTDC: picture code on their site");
   push(lines, "India Post, Speed Post: captcha");
