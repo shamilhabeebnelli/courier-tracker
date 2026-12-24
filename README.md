@@ -4,7 +4,7 @@ A Telegram bot that reads Indian courier tracking and answers in plain words. It
 [moss](https://github.com/shamilhabeebnelli/moss), so the bot, the parsers and the HTTP calls are all
 moss code, with nothing else in the box.
 
-Send it a tracking number. It works out the courier from the shape of the number, asks when it cannot,
+Send it a tracking number, or the courier's own tracking link. It works out the courier from the shape of the number, asks when it cannot,
 and answers with the current status, the expected date and the scans behind it. Under the answer there is
 one button, "Tell me when it moves". Tap it and the bot checks that parcel every 15 minutes, messages you
 when a new scan appears, and stops once the parcel is delivered or on its way back to the seller.
@@ -16,6 +16,7 @@ when a new scan appears, and stops once the parcel is delivered or on its way ba
 | Delhivery | the feed delhivery.com's own tracking page calls. It wants an `Origin` header and nothing else: no token, no login. |
 | Blue Dart | the read-only result page. The search form has a captcha, that page does not. |
 | Ekart | the website's own JSON feed. The page hands out a session token and cookies first and the bot carries them into that one lookup. |
+| TrackOn | the reply to their own tracking form. A plain form post with the AWB comes back as the result page: no captcha, no login, no session cookie. TrackOn keeps a consignment's status for 75 days. |
 
 ## Couriers it does not read
 
@@ -30,6 +31,9 @@ when a new scan appears, and stops once the parcel is delivered or on its way ba
 
 Send one of those numbers and the bot says what is in the way and links the courier's own page. It does
 not guess a status to fill the gap.
+
+A twelve digit number could be Delhivery's or TrackOn's, so the bot asks which one with a button each
+instead of picking. A TrackOn link names the service, so a link skips that question.
 
 ## Running it
 
@@ -61,6 +65,7 @@ lib/couriers.moss     the courier list, number shapes, which one to try
 lib/delhivery.moss    the Delhivery feed and its wording
 lib/bluedart.moss     the Blue Dart page and its wording
 lib/ekart.moss        the Ekart session, feed and wording
+lib/trackon.moss      the TrackOn form post and its answer
 lib/parcels.moss      everything the bot says
 lib/watches.moss      the watch list
 lib/watcher.moss      one sweep over the watches that are due

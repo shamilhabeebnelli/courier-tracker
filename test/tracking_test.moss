@@ -5,6 +5,7 @@ import "../lib/ekart.moss" as ekart;
 import "../lib/couriers.moss" as couriers;
 import "../lib/parcels.moss" as parcels;
 import "../lib/watches.moss" as watches;
+import "../lib/trackon.moss" as trackon;
 
 let delhivery_body = "{\"statusCode\":200,\"message\":\"Success\",\"data\":[{\"awb\":\"34812020282532\",\"deliveryDate\":\"24 Dec 2026, Evening\",\"hqStatus\":\"Pending\",\"status\":{\"instructions\":\"Consignee Unavailable\",\"status\":\"REACHED_DEST_CITY\",\"statusDateTime\":\"2026-12-22T11:23:25.002000\"},\"trackingStates\":[{\"label\":\"On the Way\",\"scans\":[{\"cityLocation\":\"Arambag\",\"scan\":\"Pending\",\"scanDateTime\":\"\",\"scanNslRemark\":\"Delivery attempt missed: Recipient unavailable\"}]}]}]}";
 
@@ -125,4 +126,51 @@ test("an unsupported courier is explained, not guessed", fn () {
   let text = parcels.blocked_reply("EE123456789IN", "indiapost");
   assert_true(contains(text, "captcha"));
   assert_true(contains(text, "indiapost.gov.in"));
+});
+
+let trackon_invalid = "<div class=\"track-results rv\" id=\"trk-results\" data-has-results style=\"margin-top:28px\"> <div class=\"track-result-card\" data-card data-awb=\"9876543210\" data-ref=\"\" data-status=\"\" data-due=\"\"> <div class=\"trk-head\"> <div class=\"trk-no\"> <span class=\"trk-label\">Consignment No.</span> <b>9876543210</b> </div> </div> <p class=\"trk-msg\">Please enter a valid AWB / tracking number.</p> </div> </div> </section>";
+
+let trackon_none = "<div class=\"track-results rv\" id=\"trk-results\" data-has-results style=\"margin-top:28px\"> <div class=\"track-result-card\" data-card data-awb=\"987654321098\" data-ref=\"\" data-status=\"\" data-due=\"\"> <div class=\"trk-head\"> <div class=\"trk-no\"> <span class=\"trk-label\">Consignment No.</span> <b>987654321098</b> </div> </div> <p class=\"trk-msg\">No tracking information is available for this number yet.</p> </div> </div> </section>";
+
+let trackon_other = "<div class=\"track-results rv\" id=\"trk-results\" data-has-results style=\"margin-top:28px\"> <div class=\"track-result-card\" data-card data-awb=\"987654321098\" data-ref=\"\" data-status=\"\" data-due=\"\"> <div class=\"trk-head\"> <div class=\"trk-no\"> <span class=\"trk-label\">Consignment No.</span> <b>987654321098</b> </div> </div> <div class=\"trk-current\">Out for delivery</div> </div> </div> </section>";
+
+test("a trackon number the site does not know reads as not found", fn () {
+  assert_equal(error_of(trackon.parse(trackon_invalid, "9876543210")), "not_found");
+  assert_equal(error_of(trackon.parse(trackon_none, "987654321098")), "not_found");
+});
+
+test("a trackon page this bot cannot read says so instead of guessing", fn () {
+  let answer = trackon.parse(trackon_other, "987654321098");
+  assert_true(is_err(answer));
+  assert_true(contains(error_of(answer), "unread"));
+});
+
+test("a trackon page without a result is a failure, not a status", fn () {
+  assert_true(contains(error_of(trackon.parse("<html><body>maintenance</body></html>", "987654321098")), "failed"));
+});
+
+test("a twelve digit number asks which courier instead of picking one", fn () {
+  let guess = couriers.shape("987654321098");
+  assert_equal(guess.kind, "ambiguous");
+  assert_equal(len(guess.options), 2);
+  assert_equal(guess.options[0], "delhivery");
+  assert_equal(guess.options[1], "trackon");
+  assert_equal(couriers.shape("12345678901").courier, "delhivery");
+  assert_equal(couriers.lookup("987654321098").kind, "ambiguous");
+});
+
+test("a trackon link names the service and the number", fn () {
+  let found = couriers.from_url("https://www.trackon.in/courier-tracking?awb=123456789012");
+  assert_equal(found.courier, "trackon");
+  assert_equal(found.number, "123456789012");
+  assert_equal(couriers.from_url("https://www.delhivery.com/track/package/34812020282532").courier, "delhivery");
+  assert_true(couriers.from_url("just some words") == nil);
+});
+
+test("a pick asks the courier and offers a button each", fn () {
+  let buttons = parcels.pick_buttons("987654321098", ["delhivery", "trackon"]);
+  assert_equal(buttons.inline_keyboard[0][0].text, "Delhivery");
+  assert_equal(buttons.inline_keyboard[0][1].text, "TrackOn");
+  assert_equal(buttons.inline_keyboard[0][1].callback_data, "c:trackon:987654321098");
+  assert_true(contains(parcels.pick_reply("987654321098", ["delhivery", "trackon"]), "Delhivery or TrackOn"));
 });
