@@ -4,6 +4,7 @@ import "./lib/parcels.moss" as parcels;
 import "./lib/watches.moss" as watches;
 import "./lib/kit.moss" as kit;
 import "./lib/watcher.moss" as watcher;
+import "./lib/donate.moss" as donate;
 
 let token = env("BOT_TOKEN");
 
@@ -158,6 +159,10 @@ fn handle_text(chat_id, raw) {
     send(chat_id, parcels.help_text(), nil);
     return nil;
   }
+  if (command == "/donate") {
+    send(chat_id, donate.intro(), donate.keys());
+    return nil;
+  }
   if (command == "/couriers") {
     send(chat_id, parcels.couriers_text(), nil);
     return nil;
@@ -231,6 +236,13 @@ fn handle_callback(update) {
     print "callback answer failed: " + error_of(answer);
   }
   let data = str(query.data);
+  if (data == "donate_crypto") {
+    let message = query.message;
+    if (message != nil) {
+      telegram.call(token, "editMessageText", { chat_id: message.chat.id, message_id: message.message_id, text: donate.crypto(), parse_mode: "HTML", disable_web_page_preview: true, reply_markup: donate.crypto_keys() });
+    }
+    return nil;
+  }
   let pieces = split(data, ":");
   if (len(pieces) < 3) {
     return nil;

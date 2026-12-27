@@ -1,0 +1,21 @@
+module donate;
+
+export fn intro() {
+  return "Hey, thanks for wanting to donate! All in One Courier Tracker is entirely run by volunteers, so this means a lot.\nWe accept the following donation methods:";
+}
+
+export fn crypto() {
+  return "We currently accept the following cryptocurrencies.\nIf you need us to add another one, let us know and we can investigate adding it to the list.\n\nBTC: bc1q2f3yvgcq4nuqf7dlr93dznmy23g62ukqfp58q3\nUSDT (TON): UQCZovBTkyX5K-dQlLvnJJ0MzHDqi8jEErC9uvHbvC7R8sD6\nUSDT (ERC20): 0xC81ECC9cAA50F6b13FBB7217Dfe3f99143C12037\nUSDT (SOL): 6ppDdEPDc6QGwQpwLTYTLMjhWqd9TUZWwgDCRv5fyNt8\nUSDT (TRC20): TVW4B77jsPdwoq6E213xao9T4JKuwWefQZ";
+}
+
+export fn link() {
+  return "https://github.com/sponsors/shamilhabeebnelli";
+}
+
+export fn keys() {
+  return { inline_keyboard: [[{ text: "Github Sponsors", url: link() }, { text: "Cryptocurrency", callback_data: "donate_crypto" }]] };
+}
+
+export fn crypto_keys() {
+  return { inline_keyboard: [[{ text: "Github Sponsors", url: link() }]] };
+}
