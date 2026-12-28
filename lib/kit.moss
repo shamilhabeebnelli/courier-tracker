@@ -267,6 +267,10 @@ export fn strip_blocks(html, opener, closer) {
 
 export fn decode_entities(text) {
   let out = replace(str(text), "&nbsp;", " ");
+  out = replace(out, "&middot;", "·");
+  out = replace(out, "&#183;", "·");
+  out = replace(out, "&#xB7;", "·");
+  out = replace(out, "&#xb7;", "·");
   out = replace(out, "&amp;", "&");
   out = replace(out, "&quot;", "\"");
   out = replace(out, "&#39;", "'");
