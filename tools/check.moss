@@ -14,7 +14,13 @@ if (list == nil) {
         let parcel = outcome.parcel;
         print number + " -> " + parcel.courier_name + " · " + parcel.status + " · " + str(len(parcel.scans)) + " scans · finished " + str(parcel.finished);
         if (len(parcel.scans) > 0) {
-          print "   newest: " + kit.short_stamp(parcel.scans[0].when) + " · " + parcel.scans[0].where + " · " + parcel.scans[0].what;
+          let scan = parcel.scans[0];
+          let when_text = kit.tidy(scan.when_text);
+          if (len(when_text) > 0) {
+            print "   newest: " + when_text + " · " + scan.where + " · " + scan.what;
+          } else {
+            print "   newest: " + kit.short_stamp(scan.when) + " · " + scan.where + " · " + scan.what;
+          }
         }
       } else {
         print number + " -> " + outcome.kind + " (" + str(outcome.courier) + ")";
