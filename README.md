@@ -16,7 +16,7 @@ when a new scan appears, and stops once the parcel is delivered or on its way ba
 | Delhivery | the feed delhivery.com's own tracking page calls. It wants an `Origin` header and nothing else: no token, no login. |
 | Blue Dart | the read-only result page. The search form has a captcha, that page does not. |
 | Ekart | the website's own JSON feed. The page hands out a session token and cookies first and the bot carries them into that one lookup. |
-| TrackOn | the reply to their own tracking form. A plain form post with the AWB comes back as the result page: no captcha, no login, no session cookie. TrackOn keeps a consignment's status for 75 days. |
+| TrackOn | the reply to their own tracking form. The bot checks the requested AWB and reads the current status, expected date and scan rows from the returned page. Scan timestamps are shown exactly as TrackOn writes them because the page does not label a timezone; unexpected page shapes return an unreadable-page message rather than a guessed status. |
 
 ## Couriers it does not read
 
@@ -80,8 +80,8 @@ tools/state.moss      writes the watch file and reads it back
 moss test
 ```
 
-The tests cover the three parsers against saved replies, the number shapes, the India date conversion and
-the watch list. They do not touch the network.
+The tests cover four parsers against saved replies, the number shapes, the India date conversion and
+the watch list. They do not touch the network. The TrackOn success test uses a synthetic example based on the page structure, with no parcel-specific data in the repo.
 
 `moss test` runs without a file system, so the tests check the memory side of the watch list. The file
 round trip is `tools/state.moss`: run it twice and the second run prints the watch the first one wrote.
