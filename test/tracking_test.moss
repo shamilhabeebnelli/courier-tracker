@@ -6,6 +6,7 @@ import "../lib/couriers.moss" as couriers;
 import "../lib/parcels.moss" as parcels;
 import "../lib/watches.moss" as watches;
 import "../lib/trackon.moss" as trackon;
+import "../lib/watcher.moss" as watcher;
 
 let delhivery_body = "{\"statusCode\":200,\"message\":\"Success\",\"data\":[{\"awb\":\"34812020282532\",\"deliveryDate\":\"24 Dec 2026, Evening\",\"hqStatus\":\"Pending\",\"status\":{\"instructions\":\"Consignee Unavailable\",\"status\":\"REACHED_DEST_CITY\",\"statusDateTime\":\"2026-12-22T11:23:25.002000\"},\"trackingStates\":[{\"label\":\"On the Way\",\"scans\":[{\"cityLocation\":\"Arambag\",\"scan\":\"Pending\",\"scanDateTime\":\"\",\"scanNslRemark\":\"Delivery attempt missed: Recipient unavailable\"}]}]}]}";
 
@@ -134,6 +135,8 @@ let trackon_none = "<div class=\"track-results rv\" id=\"trk-results\" data-has-
 
 let trackon_other = "<div class=\"track-results rv\" id=\"trk-results\" data-has-results style=\"margin-top:28px\"> <div class=\"track-result-card\" data-card data-awb=\"987654321098\" data-ref=\"\" data-status=\"\" data-due=\"\"> <div class=\"trk-head\"> <div class=\"trk-no\"> <span class=\"trk-label\">Consignment No.</span> <b>987654321098</b> </div> </div> <div class=\"trk-current\">Out for delivery</div> </div> </div> </section>";
 
+let trackon_success = "<div class=\"track-results rv\" id=\"trk-results\" data-has-results><div class=\"track-result-card\" data-card data-awb=\"987654321012\" data-ref=\"\" data-status=\"DELIVERED WITH MOBILE APP UPDATE\" data-due=\"02/01/2027\"><div class=\"trk-head\"><div class=\"trk-no\"><span class=\"trk-label\">Consignment No.</span><b>987654321012</b><span class=\"trk-current\">DELIVERED WITH MOBILE APP UPDATE · Expected: 02/01/2027</span></div></div><div class=\"trk-table-wrap\"><table class=\"trk-table\"><thead><tr><th>Date</th><th>Transaction Number</th><th>Location</th><th>Event</th></tr></thead><tbody><tr><td data-label=\"Date\">02/01/2027 16:31</td><td data-label=\"Transaction No.\">111111111111</td><td data-label=\"Location\"><button type=\"button\" class=\"trk-loc\">TEST HUB, INDIA</button></td><td data-label=\"Event\">DELIVERED WITH MOBILE APP UPDATE</td></tr><tr><td data-label=\"Date\">02/01/2027 14:32</td><td data-label=\"Transaction No.\">222222222222</td><td data-label=\"Location\"><button type=\"button\" class=\"trk-loc\">SORTING FACILITY, INDIA</button></td><td data-label=\"Event\">IN TRANSIT TO TEST HUB</td></tr></tbody></table></div></div></div></section>";
+
 test("a trackon number the site does not know reads as not found", fn () {
   assert_equal(error_of(trackon.parse(trackon_invalid, "9876543210")), "not_found");
   assert_equal(error_of(trackon.parse(trackon_none, "987654321098")), "not_found");
@@ -143,6 +146,45 @@ test("a trackon page this bot cannot read says so instead of guessing", fn () {
   let answer = trackon.parse(trackon_other, "987654321098");
   assert_true(is_err(answer));
   assert_true(contains(error_of(answer), "unread"));
+});
+
+test("a trackon success page reads only its visible status, expected date and scans", fn () {
+  let answer = trackon.parse(trackon_success, "987654321012");
+  assert_true(is_ok(answer));
+  let parcel = unwrap(answer);
+  assert_equal(parcel.status, "Delivered");
+  assert_equal(parcel.detail, "DELIVERED WITH MOBILE APP UPDATE");
+  assert_equal(parcel.expected, "02/01/2027");
+  assert_equal(parcel.updated, nil);
+  assert_equal(parcel.updated_text, "02/01/2027 16:31");
+  assert_equal(len(parcel.scans), 2);
+  assert_equal(parcel.scans[0].when_text, "02/01/2027 16:31");
+  assert_equal(parcel.scans[0].where, "TEST HUB, INDIA");
+  assert_equal(parcel.scans[0].what, "DELIVERED WITH MOBILE APP UPDATE");
+  assert_equal(parcel.scans[1].what, "IN TRANSIT TO TEST HUB");
+  assert_equal(parcel.finished, true);
+  let text = parcels.track_reply(parcel);
+  assert_true(contains(text, "Expected 02/01/2027"));
+  assert_true(contains(text, "Last update 02/01/2027 16:31"));
+  assert_true(contains(text, "02/01/2027 16:31 · TEST HUB, INDIA"));
+});
+
+test("an unknown trackon status stays verbatim and is not marked finished", fn () {
+  let changed = replace(trackon_success, "DELIVERED WITH MOBILE APP UPDATE", "HELD AT TEST HUB");
+  let parcel = unwrap(trackon.parse(changed, "987654321012"));
+  assert_equal(parcel.status, "HELD AT TEST HUB");
+  assert_equal(parcel.finished, false);
+});
+
+test("a trackon response for a different number is not used", fn () {
+  assert_equal(error_of(trackon.parse(trackon_success, "987654321099")), "not_found");
+});
+
+test("a trackon scan timestamp changes the watch signature", fn () {
+  let first = unwrap(trackon.parse(trackon_success, "987654321012"));
+  let moved = replace(trackon_success, "02/01/2027 16:31", "02/01/2027 17:31");
+  let second = unwrap(trackon.parse(moved, "987654321012"));
+  assert_true(watcher.signature_of(first) != watcher.signature_of(second));
 });
 
 test("a trackon page without a result is a failure, not a status", fn () {
