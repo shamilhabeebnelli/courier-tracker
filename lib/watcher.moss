@@ -8,6 +8,10 @@ export fn signature_of(parcel) {
   let scans = parcel.scans;
   if (type(scans) == "list" and len(scans) > 0) {
     let first = scans[0];
+    let when_text = kit.tidy(first.when_text);
+    if (len(when_text) > 0) {
+      return when_text + "|" + kit.tidy(first.where) + "|" + kit.tidy(first.what);
+    }
     return str(first.when) + "|" + kit.tidy(first.where) + "|" + kit.tidy(first.what);
   }
   return str(parcel.status) + "|" + str(parcel.updated);

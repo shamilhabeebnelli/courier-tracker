@@ -28,7 +28,10 @@ export fn status_block(parcel) {
   if (len(route) > 0) {
     push(lines, route);
   }
-  if (parcel.updated != nil) {
+  let updated_text = kit.tidy(parcel.updated_text);
+  if (len(updated_text) > 0) {
+    push(lines, "Last update " + kit.escape_html(updated_text));
+  } else if (parcel.updated != nil) {
     push(lines, "Last update " + kit.short_stamp(parcel.updated));
   }
   let expected = kit.tidy(parcel.expected);
@@ -40,7 +43,10 @@ export fn status_block(parcel) {
 
 export fn scan_line(scan) {
   let parts = [];
-  if (scan.when != nil) {
+  let when_text = kit.tidy(scan.when_text);
+  if (len(when_text) > 0) {
+    push(parts, kit.escape_html(when_text));
+  } else if (scan.when != nil) {
     push(parts, kit.short_stamp(scan.when));
   }
   let where = kit.tidy(scan.where);
@@ -214,7 +220,10 @@ export fn moved_reply(watch, parcel) {
     push(lines, scan_line(scans[0]));
   }
   push(lines, "<b>" + kit.escape_html(parcel.status) + "</b>");
-  if (parcel.updated != nil) {
+  let updated_text = kit.tidy(parcel.updated_text);
+  if (len(updated_text) > 0) {
+    push(lines, "Last update " + kit.escape_html(updated_text));
+  } else if (parcel.updated != nil) {
     push(lines, "Last update " + kit.short_stamp(parcel.updated));
   }
   if (parcel.finished) {

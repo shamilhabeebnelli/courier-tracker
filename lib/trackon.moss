@@ -18,7 +18,7 @@ export fn fits(number) {
 }
 
 export fn track(number) -> result<any> {
-  let headers = { "content-type": "application/x-www-form-urlencoded", "accept": "text/html", "referer": "https://www.trackon.in/courier-tracking" };
+  let headers = { "content-type": "application/x-www-form-urlencoded", accept: "text/html", referer: "https://www.trackon.in/courier-tracking" };
   let answer = http_post("https://www.trackon.in/courier-tracking", "awbSingleTrackingId=" + number, headers);
   if (is_err(answer)) {
     return err("failed: TrackOn did not answer");
@@ -43,6 +43,22 @@ fn card_of(html) {
   return card;
 }
 
+fn element_text(html, marker) {
+  let spot = kit.find(html, marker);
+  if (spot < 0) {
+    return "";
+  }
+  let open = kit.find_after(html, ">", spot);
+  if (open < 0) {
+    return "";
+  }
+  let close = kit.find_after(html, "<", open + 1);
+  if (close < 0) {
+    return "";
+  }
+  return kit.tidy(kit.decode_entities(slice(html, open + 1, close)));
+}
+
 fn message_of(card) {
   let spot = kit.find(card, "trk-msg");
   if (spot < 0) {
@@ -54,9 +70,112 @@ fn message_of(card) {
   }
   let close = kit.find_after(card, "<", open + 1);
   if (close < 0) {
-    return kit.tidy(slice(card, open + 1, len(card)));
+    return kit.tidy(kit.decode_entities(slice(card, open + 1, len(card))));
   }
-  return kit.tidy(slice(card, open + 1, close));
+  return kit.tidy(kit.decode_entities(slice(card, open + 1, close)));
+}
+
+fn status_from(current) {
+  let expected = kit.find(lower(current), "expected:");
+  let divider = kit.find(current, "·");
+  let stop = divider;
+  if (expected >= 0 and (stop < 0 or expected < stop)) {
+    stop = expected;
+  }
+  if (stop < 0) {
+    return kit.tidy(current);
+  }
+  return kit.tidy(slice(current, 0, stop));
+}
+
+fn expected_from(current) {
+  let marker = kit.find(lower(current), "expected:");
+  if (marker < 0) {
+    return "";
+  }
+  let rest = slice(current, marker + len("expected:"), len(current));
+  let divider = kit.find(rest, "·");
+  if (divider >= 0) {
+    rest = slice(rest, 0, divider);
+  }
+  return kit.tidy(rest);
+}
+
+fn scan_rows(card) -> result<any> {
+  let header_start = kit.find(card, "<thead");
+  if (header_start < 0) {
+    return err("unread");
+  }
+  let header_end = kit.find_after(card, "</thead>", header_start);
+  if (header_end < 0) {
+    return err("unread");
+  }
+  let headers = kit.tokens(slice(card, header_start, header_end));
+  if (len(headers) != 4 or headers[0] != "Date" or headers[1] != "Transaction Number" or headers[2] != "Location" or headers[3] != "Event") {
+    return err("unread");
+  }
+  let body_start = kit.find(card, "<tbody");
+  if (body_start < 0) {
+    return err("unread");
+  }
+  let body_open = kit.find_after(card, ">", body_start);
+  if (body_open < 0) {
+    return err("unread");
+  }
+  let body_end = kit.find_after(card, "</tbody>", body_open);
+  if (body_end < 0) {
+    return err("unread");
+  }
+  let rows_html = slice(card, body_open + 1, body_end);
+  let pieces = split(rows_html, "<tr");
+  let scans = [];
+  let index = 1;
+  while (index < len(pieces)) {
+    let row_open = kit.find(pieces[index], ">");
+    let row_end = kit.find(pieces[index], "</tr>");
+    if (row_open < 0 or row_end < 0) {
+      return err("unread");
+    }
+    let cells = kit.tokens(slice(pieces[index], row_open + 1, row_end));
+    if (len(cells) != 4) {
+      return err("unread");
+    }
+    let when_text = kit.tidy(cells[0]);
+    let where = kit.tidy(cells[2]);
+    let what = kit.tidy(cells[3]);
+    if (len(when_text) == 0 or len(what) == 0) {
+      return err("unread");
+    }
+    push(scans, { when: nil, when_text: when_text, where: where, what: what });
+    index = index + 1;
+  }
+  if (len(scans) == 0) {
+    return err("unread");
+  }
+  return ok(scans);
+}
+
+export fn status_words(text) {
+  let value = kit.tidy(text);
+  let low = lower(value);
+  if (contains(low, "not delivered") or contains(low, "undelivered") or contains(low, "un-delivered")) {
+    return value;
+  }
+  if (contains(low, "out for delivery")) {
+    return "Out for delivery";
+  }
+  if (contains(low, "delivered")) {
+    return "Delivered";
+  }
+  return value;
+}
+
+export fn finished(text) {
+  let low = lower(kit.tidy(text));
+  if (contains(low, "not delivered") or contains(low, "undelivered") or contains(low, "un-delivered") or contains(low, "out for delivery")) {
+    return false;
+  }
+  return contains(low, "delivered");
 }
 
 export fn parse(body, number) -> result<any> {
@@ -65,15 +184,35 @@ export fn parse(body, number) -> result<any> {
     return err("failed: TrackOn sent a page without a result");
   }
   let message = message_of(card);
-  if (len(message) == 0) {
+  if (len(message) > 0) {
+    let low = lower(message);
+    if (contains(low, "valid awb") or contains(low, "no tracking information")) {
+      return err("not_found");
+    }
+    return err("failed: TrackOn said " + message);
+  }
+  if (element_text(card, "<b>") != number) {
+    return err("not_found");
+  }
+  let current = element_text(card, "class=\"trk-current\"");
+  let status = status_from(current);
+  if (len(status) == 0) {
     return err("unread: TrackOn answered with a page this bot cannot read yet");
   }
-  let low = lower(message);
-  if (contains(low, "valid awb")) {
-    return err("not_found");
+  let parsed_scans = scan_rows(card);
+  if (is_err(parsed_scans)) {
+    return err("unread: TrackOn answered with a page this bot cannot read yet");
   }
-  if (contains(low, "no tracking information")) {
-    return err("not_found");
+  let scans = unwrap(parsed_scans);
+  let updated_text = "";
+  if (len(scans) > 0) {
+    updated_text = scans[0].when_text;
   }
-  return err("failed: TrackOn said " + message);
+  let display_status = status_words(status);
+  let detail = "";
+  if (display_status == "Delivered" and lower(status) != "delivered") {
+    detail = status;
+  }
+  let parcel = { courier: "trackon", courier_name: title(), number: number, status: display_status, detail: detail, updated: nil, updated_text: updated_text, expected: expected_from(current), origin: "", destination: "", finished: finished(status), page: page(number), scans: scans };
+  return ok(parcel);
 }
